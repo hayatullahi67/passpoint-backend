@@ -1,0 +1,737 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// The three organisation types and their roles are fixed in code
+// (src/config/organizationTypes.ts). These enums must stay in step with it.
+enum OrganizationType {
+  estate
+  school
+  event
+}
+
+enum Role {
+  estate_admin
+  resident
+  estate_security
+  school_admin
+  teacher
+  parent
+  school_security
+  event_organizer
+  event_security
+}
+
+enum OrganizationStatus {
+  pending
+  active
+  suspended
+  rejected
+}
+
+enum MembershipStatus {
+  pending
+  active
+  suspended
+  rejected
+}
+
+enum SchoolType {
+  nursery
+  primary
+  secondary
+  other
+}
+
+enum PassPurpose {
+  personal
+  delivery
+  maintenance
+  event_guest
+  other
+}
+
+/// "Expired" is not stored: an active pass whose window has ended is expired.
+enum PassStatus {
+  active
+  checked_in
+  checked_out
+  revoked
+}
+
+enum GateAction {
+  entry
+  exit
+}
+
+enum GateResult {
+  success
+  denied
+}
+
+/// How a child may leave school.
+enum ReleaseMode {
+  authorized_pickup
+  self_release
+  school_bus
+}
+
+enum StudentStatus {
+  pending
+  active
+  rejected
+  withdrawn
+}
+
+enum AttendanceStatus {
+  present
+  late
+  absent
+}
+
+enum PickupPassStatus {
+  active
+  used
+  revoked
+}
+
+enum SchoolGateAction {
+  arrival
+  release
+}
+
+enum EventType {
+  wedding
+  conference
+  concert
+  private_party
+  corporate_gala
+  other
+}
+
+enum EventStatus {
+  active
+  cancelled
+  completed
+}
+
+enum InvitationCategory {
+  regular
+  vip
+  vvip
+  vendor
+  staff
+}
+
+enum InvitationStatus {
+  invited
+  checked_in
+  cancelled
+}
+
+enum EventGateAction {
+  check_in
+  undo
+}
+
+enum EmailCodePurpose {
+  verify_email
+  reset_password
+  change_email
+}
+
+enum DevicePlatform {
+  android
+  ios
+}
+
+enum UserStatus {
+  active
+  suspended
+}
+
+/// A person. One login, however many organisations they belong to.
+model User {
+  id           Int        @id @default(autoincrement())
+  fullName     String     @db.VarChar(120)
+  email        String     @unique @db.VarChar(254)
+  phone        String?    @unique @db.VarChar(20)
+  passwordHash String     @db.VarChar(255)
+  isSuperAdmin Boolean    @default(false)
+  /// When the user proved they own the email, by typing the code sent to it.
+  emailVerifiedAt DateTime?
+  /// File name of the profile picture inside the uploads folder.
+  photoFile    String?    @db.VarChar(100)
+  /// Set when an admin created the account; cleared when the user picks their own password.
+  mustChangePassword Boolean @default(false)
+  status       UserStatus @default(active)
+  lastLoginAt  DateTime?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  memberships          Membership[]   @relation("MembershipUser")
+  reviewedMemberships  Membership[]   @relation("MembershipReviewer")
+  createdOrganizations Organization[]
+  refreshTokens        RefreshToken[]
+  auditLogs            AuditLog[]
+  createdPasses        VisitorPass[]  @relation("PassCreator")
+  admittedPasses       VisitorPass[]  @relation("PassAdmitter")
+  gateLogs             GateLog[]
+  notices              Notice[]
+  reviewedStudents     Student[]
+  markedAttendance     Attendance[]
+  createdPickupPasses  PickupPass[]   @relation("PickupCreator")
+  releasedPickupPasses PickupPass[]   @relation("PickupReleaser")
+  schoolGateLogs       SchoolGateLog[]
+  createdEvents        Event[]
+  createdInvitations   Invitation[]   @relation("InvitationCreator")
+  checkedInInvitations Invitation[]   @relation("InvitationChecker")
+  eventGateLogs        EventGateLog[]
+  emailCodes           EmailCode[]
+  deviceTokens         DeviceToken[]
+  notifications        Notification[]
+
+  @@map("users")
+}
+
+/// One real estate, school or event organiser. Created by its admin at sign-up.
+model Organization {
+  id          Int                @id @default(autoincrement())
+  type        OrganizationType
+  name        String             @db.VarChar(150)
+  /// Estate physical address, or school location. Not used by events.
+  address     String?            @db.VarChar(255)
+  /// Estate city or state.
+  city        String?            @db.VarChar(100)
+  /// Estates only.
+  totalHouses Int?
+  /// Schools only.
+  schoolType  SchoolType?
+  /// Events only.
+  description String?            @db.Text
+  status      OrganizationStatus @default(pending)
+  createdById Int
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  createdBy   User          @relation(fields: [createdById], references: [id])
+  memberships Membership[]
+  streets     Street[]
+  houses      House[]
+  classes     SchoolClass[]
+  passes      VisitorPass[]
+  gateLogs    GateLog[]
+  notices     Notice[]
+  students       Student[]
+  attendance     Attendance[]
+  pickupPasses   PickupPass[]
+  schoolGateLogs SchoolGateLog[]
+  events         Event[]
+  invitations    Invitation[]
+  eventGateLogs  EventGateLog[]
+  notifications  Notification[]
+
+  @@index([type, status, name])
+  @@map("organizations")
+}
+
+/// One registration: this user holds this role in this organisation.
+model Membership {
+  id             Int              @id @default(autoincrement())
+  userId         Int
+  organizationId Int
+  role           Role
+  status         MembershipStatus @default(pending)
+  /// Residents: the house they live in.
+  houseId        Int?
+  /// Teachers: the class they are assigned to.
+  classId        Int?
+  /// A house or class the member asked to move to, waiting for the admin.
+  requestedHouseId  Int?
+  requestedClassId  Int?
+  changeRequestedAt DateTime?
+  /// Event security: the event they are working.
+  eventId           Int?
+  /// Security officers: where and when they are posted.
+  assignedGate      String?   @db.VarChar(60)
+  shift             String?   @db.VarChar(60)
+  reviewedById   Int?
+  reviewedAt     DateTime?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  user          User           @relation("MembershipUser", fields: [userId], references: [id], onDelete: Cascade)
+  organization  Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reviewedBy    User?          @relation("MembershipReviewer", fields: [reviewedById], references: [id])
+  house         House?         @relation(fields: [houseId], references: [id], onDelete: Restrict)
+  schoolClass   SchoolClass?   @relation(fields: [classId], references: [id], onDelete: Restrict)
+  requestedHouse House?        @relation("RequestedHouse", fields: [requestedHouseId], references: [id], onDelete: SetNull)
+  requestedClass SchoolClass?  @relation("RequestedClass", fields: [requestedClassId], references: [id], onDelete: SetNull)
+  assignedEvent  Event?        @relation(fields: [eventId], references: [id], onDelete: SetNull)
+  refreshTokens RefreshToken[]
+  hostedPasses  VisitorPass[]
+  children      Student[]
+  pickupPasses  PickupPass[]
+
+  @@unique([userId, organizationId, role])
+  @@index([organizationId, status])
+  @@map("memberships")
+}
+
+/// A street inside an estate, uploaded by the estate admin.
+model Street {
+  id             Int      @id @default(autoincrement())
+  organizationId Int
+  name           String   @db.VarChar(100)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  houses       House[]
+
+  @@unique([organizationId, name])
+  @@map("streets")
+}
+
+/// A house or unit on a street. Residents pick theirs at sign-up.
+model House {
+  id             Int      @id @default(autoincrement())
+  organizationId Int
+  streetId       Int
+  number         String   @db.VarChar(50)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  street       Street       @relation(fields: [streetId], references: [id], onDelete: Cascade)
+  residents    Membership[]
+  moveRequests Membership[] @relation("RequestedHouse")
+  passes       VisitorPass[]
+
+  @@unique([streetId, number])
+  @@index([organizationId])
+  @@map("houses")
+}
+
+/// A class in a school, created by the school admin. Teachers pick theirs at sign-up.
+model SchoolClass {
+  id             Int      @id @default(autoincrement())
+  organizationId Int
+  name           String   @db.VarChar(100)
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  teachers     Membership[]
+  moveRequests Membership[] @relation("RequestedClass")
+  students     Student[]
+
+  @@unique([organizationId, name])
+  @@map("school_classes")
+}
+
+/// A visitor code. It only works at the gate between validFrom and validTo,
+/// and only once.
+model VisitorPass {
+  id               Int         @id @default(autoincrement())
+  organizationId   Int
+  /// What the visitor shows or reads out at the gate. Unique within the estate.
+  code             String      @db.VarChar(12)
+  visitorName      String      @db.VarChar(120)
+  phone            String?     @db.VarChar(20)
+  purpose          PassPurpose @default(personal)
+  /// The house being visited.
+  houseId          Int
+  /// The resident who issued it; null when the estate admin issued it.
+  hostMembershipId Int?
+  createdById      Int
+  createdByRole    Role
+  validFrom        DateTime
+  validTo          DateTime
+  status           PassStatus  @default(active)
+  checkedInAt      DateTime?
+  checkedOutAt     DateTime?
+  /// The security officer who let the visitor in.
+  admittedById     Int?
+  revokedAt        DateTime?
+  createdAt        DateTime    @default(now())
+
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  house          House        @relation(fields: [houseId], references: [id], onDelete: Restrict)
+  hostMembership Membership?  @relation(fields: [hostMembershipId], references: [id], onDelete: SetNull)
+  createdBy      User         @relation("PassCreator", fields: [createdById], references: [id])
+  admittedBy     User?        @relation("PassAdmitter", fields: [admittedById], references: [id])
+  gateLogs       GateLog[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status, validTo])
+  @@index([hostMembershipId])
+  @@index([houseId])
+  @@map("visitor_passes")
+}
+
+/// Everything that happens at the gate: entries, exits and refusals, with
+/// the officer who handled each one. Never edited or deleted.
+model GateLog {
+  id             Int        @id @default(autoincrement())
+  organizationId Int
+  /// Null when the code typed in did not match any pass.
+  passId         Int?
+  code           String     @db.VarChar(12)
+  action         GateAction
+  result         GateResult
+  /// Why it was refused, e.g. "expired".
+  reason         String?    @db.VarChar(120)
+  officerId      Int
+  createdAt      DateTime   @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  pass         VisitorPass? @relation(fields: [passId], references: [id], onDelete: SetNull)
+  officer      User         @relation(fields: [officerId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([passId])
+  @@map("gate_logs")
+}
+
+/// A message from the admin to everyone in the organisation.
+model Notice {
+  id             Int      @id @default(autoincrement())
+  organizationId Int
+  title          String   @db.VarChar(150)
+  message        String   @db.Text
+  /// Schools label their alerts, e.g. "safety_alert".
+  category       String?  @db.VarChar(40)
+  createdById    Int
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation(fields: [createdById], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@map("notices")
+}
+
+/// Refresh tokens are stored only as SHA-256 hashes and are single use.
+/// All tokens issued from one login share a familyId so the whole session
+/// can be revoked if a used token ever shows up again.
+model RefreshToken {
+  id           Int       @id @default(autoincrement())
+  userId       Int
+  familyId     String    @db.Char(36)
+  tokenHash    String    @unique @db.Char(64)
+  membershipId Int?
+  expiresAt    DateTime
+  revokedAt    DateTime?
+  ip           String?   @db.VarChar(45)
+  userAgent    String?   @db.VarChar(255)
+  createdAt    DateTime  @default(now())
+
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  membership Membership? @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+
+  @@index([familyId])
+  @@index([userId])
+  @@map("refresh_tokens")
+}
+
+/// Failed sign-in counter per identifier (email or phone), keyed by its hash
+/// so lockouts behave the same whether or not the account exists.
+model LoginThrottle {
+  identifierHash String    @id @db.Char(64)
+  failedCount    Int       @default(0)
+  lockedUntil    DateTime?
+  lastFailedAt   DateTime  @default(now())
+
+  @@map("login_throttles")
+}
+
+/// A child at a school. Students do not sign in; a parent enrols them and
+/// the school admin approves.
+model Student {
+  id                 Int           @id @default(autoincrement())
+  organizationId     Int
+  /// Printed on the student's card as a QR code. Unique within the school.
+  code               String        @db.VarChar(12)
+  fullName           String        @db.VarChar(120)
+  classId            Int
+  /// The parent's account in this school.
+  parentMembershipId Int?
+  releaseMode        ReleaseMode   @default(authorized_pickup)
+  status             StudentStatus @default(pending)
+  /// File name of the student's photo inside the uploads folder.
+  photoFile          String?       @db.VarChar(100)
+  reviewedById       Int?
+  reviewedAt         DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  schoolClass      SchoolClass     @relation(fields: [classId], references: [id], onDelete: Restrict)
+  parentMembership Membership?     @relation(fields: [parentMembershipId], references: [id], onDelete: SetNull)
+  reviewedBy       User?           @relation(fields: [reviewedById], references: [id])
+  attendance       Attendance[]
+  pickupPasses     PickupPass[]
+  gateLogs         SchoolGateLog[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status])
+  @@index([classId])
+  @@index([parentMembershipId])
+  @@map("students")
+}
+
+/// One row per student per school day.
+model Attendance {
+  id             Int              @id @default(autoincrement())
+  organizationId Int
+  studentId      Int
+  /// The school day as YYYY-MM-DD.
+  date           String           @db.Char(10)
+  status         AttendanceStatus
+  /// When security checked the student in at the gate.
+  checkInAt      DateTime?
+  /// When the student left.
+  checkOutAt     DateTime?
+  /// "pickup_pass", "self_release" or "school_bus".
+  releaseType    String?          @db.VarChar(30)
+  pickupPassId   Int?
+  markedById     Int?
+  updatedAt      DateTime         @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student      Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  markedBy     User?        @relation(fields: [markedById], references: [id])
+
+  @@unique([studentId, date])
+  @@index([organizationId, date])
+  @@map("attendance")
+}
+
+/// A parent's permission for a named person to collect their child, valid
+/// once and only inside its time window.
+model PickupPass {
+  id                 Int              @id @default(autoincrement())
+  organizationId     Int
+  code               String           @db.VarChar(12)
+  studentId          Int
+  parentMembershipId Int?
+  createdById        Int
+  collectorName      String           @db.VarChar(120)
+  collectorPhone     String           @db.VarChar(20)
+  relationship       String           @db.VarChar(40)
+  notes              String?          @db.VarChar(500)
+  validFrom          DateTime
+  validTo            DateTime
+  status             PickupPassStatus @default(active)
+  usedAt             DateTime?
+  /// The security officer who released the child against this pass.
+  releasedById       Int?
+  revokedAt          DateTime?
+  createdAt          DateTime         @default(now())
+
+  organization     Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student          Student         @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  parentMembership Membership?     @relation(fields: [parentMembershipId], references: [id], onDelete: SetNull)
+  createdBy        User            @relation("PickupCreator", fields: [createdById], references: [id])
+  releasedBy       User?           @relation("PickupReleaser", fields: [releasedById], references: [id])
+  gateLogs         SchoolGateLog[]
+
+  @@unique([organizationId, code])
+  @@index([organizationId, status, validTo])
+  @@index([studentId])
+  @@index([parentMembershipId])
+  @@map("pickup_passes")
+}
+
+/// Everything that happens at the school gate: arrivals, releases and
+/// refusals, with the officer who handled each. Never edited or deleted.
+model SchoolGateLog {
+  id             Int              @id @default(autoincrement())
+  organizationId Int
+  studentId      Int?
+  pickupPassId   Int?
+  code           String           @db.VarChar(12)
+  action         SchoolGateAction
+  result         GateResult
+  reason         String?          @db.VarChar(120)
+  officerId      Int
+  createdAt      DateTime         @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student      Student?     @relation(fields: [studentId], references: [id], onDelete: SetNull)
+  pickupPass   PickupPass?  @relation(fields: [pickupPassId], references: [id], onDelete: SetNull)
+  officer      User         @relation(fields: [officerId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([studentId])
+  @@map("school_gate_logs")
+}
+
+/// One event run by an organiser. An organiser can have many.
+model Event {
+  id             Int         @id @default(autoincrement())
+  organizationId Int
+  title          String      @db.VarChar(150)
+  type           EventType   @default(other)
+  startsAt       DateTime
+  venue          String      @db.VarChar(255)
+  /// The most people (guests plus the extra people they bring) the event holds.
+  capacity       Int
+  status         EventStatus @default(active)
+  createdById    Int
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdBy    User           @relation(fields: [createdById], references: [id])
+  invitations  Invitation[]
+  staff        Membership[]
+  gateLogs     EventGateLog[]
+
+  @@index([organizationId, status, startsAt])
+  @@map("events")
+}
+
+/// One guest's invitation to one event. Checked in once at the door.
+model Invitation {
+  id              Int                @id @default(autoincrement())
+  organizationId  Int
+  eventId         Int
+  /// What the guest shows at the door. Unique within the organiser.
+  code            String             @db.VarChar(12)
+  guestName       String             @db.VarChar(120)
+  phone           String?            @db.VarChar(20)
+  email           String?            @db.VarChar(254)
+  /// Extra people the guest may bring.
+  guestsAllowed   Int                @default(0)
+  tableAssignment String?            @db.VarChar(80)
+  category        InvitationCategory @default(regular)
+  notes           String?            @db.VarChar(500)
+  status          InvitationStatus   @default(invited)
+  checkedInAt     DateTime?
+  checkedInById   Int?
+  createdById     Int
+  createdAt       DateTime           @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event        Event          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  createdBy    User           @relation("InvitationCreator", fields: [createdById], references: [id])
+  checkedInBy  User?          @relation("InvitationChecker", fields: [checkedInById], references: [id])
+  gateLogs     EventGateLog[]
+
+  @@unique([organizationId, code])
+  @@index([eventId, status])
+  @@map("invitations")
+}
+
+/// Everything that happens at an event's door: check-ins, refusals and
+/// corrections, with who handled each. Never edited or deleted.
+model EventGateLog {
+  id             Int             @id @default(autoincrement())
+  organizationId Int
+  eventId        Int
+  invitationId   Int?
+  code           String          @db.VarChar(12)
+  action         EventGateAction
+  result         GateResult
+  reason         String?         @db.VarChar(120)
+  officerId      Int
+  createdAt      DateTime        @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  event        Event        @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  invitation   Invitation?  @relation(fields: [invitationId], references: [id], onDelete: SetNull)
+  officer      User         @relation(fields: [officerId], references: [id])
+
+  @@index([eventId, createdAt])
+  @@index([invitationId])
+  @@map("event_gate_logs")
+}
+
+/// A 6-digit code emailed to prove someone owns an address. Stored only as
+/// a hash, short-lived, and dead after a few wrong guesses.
+model EmailCode {
+  id         Int              @id @default(autoincrement())
+  userId     Int
+  purpose    EmailCodePurpose
+  codeHash   String           @db.Char(64)
+  /// For change_email: the address the code was sent to.
+  newEmail   String?          @db.VarChar(254)
+  expiresAt  DateTime
+  attempts   Int              @default(0)
+  consumedAt DateTime?
+  createdAt  DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, purpose, createdAt])
+  @@map("email_codes")
+}
+
+/// A phone that should receive a user's push notifications. The token is
+/// the address Firebase gives one installation of the app.
+model DeviceToken {
+  id         Int            @id @default(autoincrement())
+  userId     Int
+  token      String         @unique @db.VarChar(400)
+  platform   DevicePlatform
+  lastSeenAt DateTime       @default(now())
+  createdAt  DateTime       @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("device_tokens")
+}
+
+/// One entry in a user's in-app notification list. A push is sent as well,
+/// but this is the record: it is still here if the push was missed.
+model Notification {
+  id             Int       @id @default(autoincrement())
+  userId         Int
+  organizationId Int?
+  /// What happened, e.g. "visitor.arrived".
+  type           String    @db.VarChar(50)
+  title          String    @db.VarChar(150)
+  body           String    @db.VarChar(500)
+  /// Ids the app needs to open the right screen, as JSON.
+  data           String?   @db.Text
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+
+  @@index([userId, readAt])
+  @@index([userId, id])
+  @@map("notifications")
+}
+
+/// Platform-wide rules the super admin can change (see src/lib/settings.ts).
+model PlatformSetting {
+  key       String   @id @db.VarChar(60)
+  value     String   @db.VarChar(255)
+  updatedAt DateTime @updatedAt
+
+  @@map("platform_settings")
+}
+
+/// Security-relevant events: sign-ins, lockouts, token reuse, approvals.
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?
+  action    String   @db.VarChar(60)
+  ip        String?  @db.VarChar(45)
+  userAgent String?  @db.VarChar(255)
+  metadata  String?  @db.Text
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([action, createdAt])
+  @@map("audit_logs")
+}

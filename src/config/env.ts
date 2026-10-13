@@ -1,0 +1,89 @@
+import 'dotenv/config';
+import { z } from 'zod';
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+
+  DATABASE_URL: z.string().startsWith('mysql://', 'DATABASE_URL must be a mysql:// connection string'),
+
+  // Signs access tokens. Long and random; rotating it signs everyone out.
+  JWT_ACCESS_SECRET: z.string().min(48, 'JWT_ACCESS_SECRET must be at least 48 characters'),
+  JWT_ACCESS_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
+  REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),
+
+  // Mixed into every password hash and kept out of the database.
+  // Changing it invalidates every existing password.
+  PASSWORD_PEPPER: z.string().min(32, 'PASSWORD_PEPPER must be at least 32 characters'),
+  PASSWORD_MIN_LENGTH: z.coerce.number().int().min(8).max(64).default(8),
+
+  // Signs QR codes so a made-up or edited QR is rejected at the gate.
+  QR_SIGNING_SECRET: z.string().min(32, 'QR_SIGNING_SECRET must be at least 32 characters'),
+
+  // "console" prints emails instead of sending them; "smtp" and "emailjs" send for real.
+  MAIL_MODE: z.enum(['console', 'smtp', 'emailjs']).default('console'),
+  MAIL_FROM: z.string().min(3).default('PassPoint <no-reply@passpoint.local>'),
+  SMTP_HOST: z.string().default(''),
+  SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
+  SMTP_USER: z.string().default(''),
+  SMTP_PASS: z.string().default(''),
+  EMAILJS_SERVICE_ID: z.string().default(''),
+  EMAILJS_TEMPLATE_ID: z.string().default(''),
+  EMAILJS_PUBLIC_KEY: z.string().default(''),
+  EMAILJS_PRIVATE_KEY: z.string().default(''),
+
+  // Off only while no email provider is set up; on for real users.
+  REQUIRE_EMAIL_VERIFICATION: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+
+  UPLOAD_DIR: z.string().min(1).default('./uploads'),
+  // The Firebase key used to push notifications to phones. Without the file, pushes are simply not sent.
+  FIREBASE_SERVICE_ACCOUNT_FILE: z.string().min(1).default('./firebase-service-account.json'),
+
+  LOGIN_MAX_FAILED_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
+  LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
+
+  // Comma-separated browser origins allowed to call the API. Mobile apps send no Origin.
+  CORS_ORIGINS: z.string().default(''),
+  // Number of reverse proxies in front of the API (0 when run directly).
+  TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+
+  SUPER_ADMIN_NAME: z.string().default('Platform Super Admin'),
+  SUPER_ADMIN_EMAIL: z.string().optional(),
+  SUPER_ADMIN_PASSWORD: z.string().optional(),
+});
+
+const parsed = envSchema.safeParse(process.env);
+
+if (!parsed.success) {
+  const problems = parsed.error.issues.map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`);
+  // Refuse to start with a weak or missing secret rather than run insecurely.
+  console.error(`Invalid environment configuration:\n${problems.join('\n')}`);
+  process.exit(1);
+}
+
+export const env = parsed.data;
+
+const mailProblems: string[] = [];
+if (env.MAIL_MODE === 'smtp' && (!env.SMTP_HOST || !env.SMTP_USER || !env.SMTP_PASS)) {
+  mailProblems.push('MAIL_MODE=smtp needs SMTP_HOST, SMTP_USER and SMTP_PASS.');
+}
+if (
+  env.MAIL_MODE === 'emailjs' &&
+  (!env.EMAILJS_SERVICE_ID || !env.EMAILJS_TEMPLATE_ID || !env.EMAILJS_PUBLIC_KEY || !env.EMAILJS_PRIVATE_KEY)
+) {
+  mailProblems.push('MAIL_MODE=emailjs needs EMAILJS_SERVICE_ID, EMAILJS_TEMPLATE_ID, EMAILJS_PUBLIC_KEY and EMAILJS_PRIVATE_KEY.');
+}
+// In production a printed email would put login codes in the server logs.
+if (env.NODE_ENV === 'production' && env.MAIL_MODE === 'console') {
+  mailProblems.push('Production must send real email: set MAIL_MODE=smtp or MAIL_MODE=emailjs.');
+}
+if (mailProblems.length > 0) {
+  console.error(`Invalid email configuration:\n${mailProblems.map((problem) => `  - ${problem}`).join('\n')}`);
+  process.exit(1);
+}
+
+export const isProduction = env.NODE_ENV === 'production';
+export const isTest = env.NODE_ENV === 'test';
