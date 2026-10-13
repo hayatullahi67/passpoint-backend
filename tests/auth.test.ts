@@ -1055,8 +1055,9 @@ describe('editing the profile', () => {
       .set(bearer(await superAdminToken()))
       .send({ status: 'suspended' });
 
+    // Suspending the organisation signs its members out.
     const res = await patchProfile(adminToken, { estateName: 'Renamed While Suspended' });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(401);
     expect((await prisma.organization.findUniqueOrThrow({ where: { id: organizationId } })).name).toBe('Emerald Court Estate');
   });
 
@@ -1113,7 +1114,8 @@ describe('editing the profile', () => {
     }
     const locked = await changePassword(adminToken, { currentPassword: PASSWORD, newPassword: 'whatever new pass' });
     expect(locked.status).toBe(429);
-    expect((await login('sarah@estate.test')).status).toBe(429);
+    // Guesses made inside a session are counted apart from sign-in, so the owner can still sign in.
+    expect((await login('sarah@estate.test')).status).toBe(200);
   });
 
   it('changes the sign-in email with the current password, keeping every account', async () => {
@@ -1214,10 +1216,10 @@ describe('approval and organisation isolation', () => {
       .set(bearer(await superAdminToken()))
       .send({ status: 'suspended' });
 
-    // The access token has not expired, but the live check refuses it.
+    // The access token has not expired, but its session was ended with the suspension.
     const after = await request(app).get('/api/memberships/organization').set(bearer(adminToken));
-    expect(after.status).toBe(403);
-    expect(after.body.error.code).toBe('ACCOUNT_NOT_ACTIVE');
+    expect(after.status).toBe(401);
+    expect(after.body.error.code).toBe('INVALID_ACCESS_TOKEN');
 
     // A suspended estate also disappears from the public list.
     expect((await request(app).get('/api/estates')).body.estates).toEqual([]);

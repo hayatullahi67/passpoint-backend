@@ -754,9 +754,20 @@ for residents the `house` and street, for teachers the `class`.
 - Sign-in failures always return the same message, and take the same time,
   whether or not the account exists.
 - An email or phone is **locked** after repeated failures (15 min, doubling).
+  Failures are counted per address, so a stranger guessing a password locks
+  out only themselves; four times as many failures from all addresses
+  together lock the account for everyone.
 - Per-address **rate limits** on sign-in, sign-up, refresh and the lists,
   counted in the database so every copy of the API shares the same count.
-- **Short-lived access tokens** (15 min), signed with a pinned algorithm.
+- **Short-lived access tokens** (15 min), signed with a pinned algorithm, and
+  checked against their session on every request: signing out, a password
+  change or a suspension stops them at once (`401 INVALID_ACCESS_TOKEN`).
+- An account created by an admin, or whose password an admin reset, can do
+  nothing but read its profile and **choose its own password** first. Every
+  other route answers `403 PASSWORD_CHANGE_REQUIRED` until it has.
+- Search boxes treat `%` and `_` as ordinary characters.
+- The demo tester (`npm run seed:demo`) can only be created on the local
+  database, never on Neon: its password is written in the code.
 - **Refresh tokens** are random, stored only as hashes, single use, and the
   whole session is revoked if a used one is presented again.
 - Changing the password or sign-in email needs the **current password** again,
@@ -817,9 +828,9 @@ Things to know:
   request counters are in the database for that reason.
 - A request cannot be larger than 4.5 MB.
 - The API must run in the same region as the database, or every database
-  question crosses an ocean. `vercel.json` sets the region: `cle1` (Ohio) to
-  match a Neon project in US East (Ohio). If the Neon project is ever
-  recreated in Europe (Frankfurt), change it to `fra1`.
+  question crosses an ocean. `vercel.json` sets the region: `fra1`, to match
+  the Neon project in Europe (Frankfurt). If the database ever moves, change
+  the region with it.
 - From a computer in Nigeria the Neon database is slow (about a quarter of a
   second per question). For everyday work, `npm run db:local` with the local
   address in `.env` is much faster.

@@ -550,9 +550,15 @@ describe('estate admin: members and users', () => {
       .send({ shift: 'Night' });
     expect(notSecurity.status).toBe(404);
 
-    // The new officer can work the gate immediately.
+    // The new officer must choose their own password first; then the gate works.
     const officer = await signIn('tunde@example.test', 'starter passphrase 2');
     const pass = await issue(estate.resident);
+    const tooEarly = await post(`/api/estate/gate/passes/${pass.id}/admit`, officer);
+    expect(tooEarly.status).toBe(403);
+    expect(tooEarly.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    expect((await get('/api/profile', officer)).status).toBe(200);
+    const chosen = await post('/api/profile/change-password', officer, { currentPassword: 'starter passphrase 2', newPassword: 'my own gate passphrase' });
+    expect(chosen.status).toBe(200);
     expect((await post(`/api/estate/gate/passes/${pass.id}/admit`, officer)).status).toBe(200);
   });
 

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { organizationTypeCatalogue, type OrganizationTypeKey } from '../../config/organizationTypes.js';
 import { notFound } from '../../lib/errors.js';
 import { prisma } from '../../lib/prisma.js';
+import { matches } from '../../lib/search.js';
 import { directoryLimiter } from '../../middleware/rateLimiters.js';
 import { idParam, parse } from '../../middleware/validate.js';
 import { SCHOOL_TYPES } from '../auth/auth.schemas.js';
@@ -37,7 +38,7 @@ async function listActive<Select extends Record<string, true>>(
   const where = {
     type,
     status: 'active' as const,
-    ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}),
+    ...(search ? { name: matches(search) } : {}),
   };
   const [total, items] = await Promise.all([
     prisma.organization.count({ where }),
@@ -158,7 +159,7 @@ eventsRouter.get('/', async (req, res) => {
     status: 'active' as const,
     startsAt: { gte: new Date(Date.now() - DAY_MS) },
     organization: { type: 'event' as const, status: 'active' as const },
-    ...(search ? { OR: [{ title: { contains: search, mode: 'insensitive' as const } }, { organization: { name: { contains: search, mode: 'insensitive' as const } } }] } : {}),
+    ...(search ? { OR: [{ title: matches(search) }, { organization: { name: matches(search) } }] } : {}),
   };
   const [total, events] = await Promise.all([
     prisma.event.count({ where }),

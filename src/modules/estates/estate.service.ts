@@ -2,6 +2,7 @@ import { audit, type RequestContext } from '../../lib/audit.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { notifyUsers } from '../../lib/notify.js';
 import { isUniqueViolation, prisma } from '../../lib/prisma.js';
+import { matches } from '../../lib/search.js';
 import { readScan, signQr } from '../../lib/qr.js';
 import { assertWindow, generateCode, normalizeCode, startOfLocalDay } from '../../lib/codes.js';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -212,7 +213,7 @@ export async function listPasses(scope: MembershipScope, query: ListPassesQuery)
 
   if (query.search) {
     filters.push({
-      OR: [{ visitorName: { contains: query.search, mode: 'insensitive' as const } }, { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } }],
+      OR: [{ visitorName: matches(query.search) }, { code: matches(normalizeCode(query.search) || query.search) }],
     });
   }
 
@@ -446,10 +447,10 @@ export async function listGateLogs(scope: MembershipScope, query: ListLogsQuery)
   if (query.search) {
     filters.push({
       OR: [
-        { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
-        { pass: { visitorName: { contains: query.search, mode: 'insensitive' as const } } },
-        { pass: { createdBy: { fullName: { contains: query.search, mode: 'insensitive' as const } } } },
-        { officer: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
+        { code: matches(normalizeCode(query.search) || query.search) },
+        { pass: { visitorName: matches(query.search) } },
+        { pass: { createdBy: { fullName: matches(query.search) } } },
+        { officer: { fullName: matches(query.search) } },
       ],
     });
   }

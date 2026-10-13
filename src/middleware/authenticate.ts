@@ -4,12 +4,43 @@ import { forbidden, unauthorized } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { verifyAccessToken, type AuthContext, type MembershipScope } from '../modules/auth/tokens.js';
 
-/** Requires a valid access token in the Authorization header. */
-export function authenticate(req: Request, _res: Response, next: NextFunction): void {
+// What an account can still do while it has a password someone else chose
+// for it (an admin created the account or reset the password).
+const ALLOWED_BEFORE_PASSWORD_CHANGE = new Set([
+  'POST /api/profile/change-password',
+  'GET /api/profile',
+  'GET /api/auth/me',
+  'POST /api/auth/select-membership',
+  'POST /api/auth/logout-all',
+]);
+
+/**
+ * Requires a valid access token in the Authorization header, from a session
+ * that is still open. The session is looked up every time, so signing out,
+ * changing the password or a suspension stops an access token at once
+ * instead of when it expires.
+ */
+export async function authenticate(req: Request, _res: Response, next: NextFunction): Promise<void> {
   const header = req.get('authorization');
   const token = header?.startsWith('Bearer ') ? header.slice(7).trim() : null;
   const auth = token ? verifyAccessToken(token) : null;
   if (!auth) throw unauthorized('INVALID_ACCESS_TOKEN', 'Your session has expired. Sign in again.');
+
+  const session = await prisma.refreshToken.findFirst({
+    where: { familyId: auth.sessionId, userId: auth.userId, revokedAt: null, expiresAt: { gt: new Date() } },
+    select: { user: { select: { status: true, mustChangePassword: true } } },
+  });
+  if (!session || session.user.status !== 'active') {
+    throw unauthorized('INVALID_ACCESS_TOKEN', 'Your session has expired. Sign in again.');
+  }
+
+  if (session.user.mustChangePassword) {
+    const route = `${req.method} ${req.originalUrl.split('?')[0]!.replace(/\/+$/, '')}`;
+    if (!ALLOWED_BEFORE_PASSWORD_CHANGE.has(route)) {
+      throw forbidden('PASSWORD_CHANGE_REQUIRED', 'Choose your own password before continuing.');
+    }
+  }
+
   req.auth = auth;
   next();
 }

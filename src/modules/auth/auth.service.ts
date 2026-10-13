@@ -33,7 +33,7 @@ import {
   sendVerificationEmail,
 } from './emailCodes.js';
 import { hashPassword, passwordNeedsRehash, passwordWeakness, verifyAgainstDummy, verifyPassword } from './password.js';
-import { assertNotLocked, clearFailedAttempts, recordFailedAttempt } from './throttle.js';
+import { assertNotLocked, clearFailedAttempts, PASSWORD_CONFIRMATION, recordFailedAttempt } from './throttle.js';
 import { generateRefreshToken, hashToken, signAccessToken, type AuthContext, type MembershipScope } from './tokens.js';
 
 type Db = Prisma.TransactionClient;
@@ -389,9 +389,9 @@ export async function register(personal: PersonalInput, registration: Registrati
   let passwordHash: string | null = null;
 
   if (user) {
-    await assertNotLocked(email);
+    await assertNotLocked(email, context.ip);
     if (!(await verifyPassword(user.passwordHash, password))) {
-      const locked = await recordFailedAttempt(email);
+      const locked = await recordFailedAttempt(email, context.ip);
       void audit('register.existing_account_wrong_password', context, { userId: user.id, metadata: { locked } });
       throw conflict(
         'ACCOUNT_EXISTS',
@@ -401,7 +401,7 @@ export async function register(personal: PersonalInput, registration: Registrati
     if (user.status !== 'active') {
       throw forbidden('ACCOUNT_SUSPENDED', 'This account has been suspended. Contact support.');
     }
-    await clearFailedAttempts(email);
+    await clearFailedAttempts(email, context.ip);
   } else {
     const weakness = passwordWeakness(password, { email, fullName });
     if (weakness) throw badRequest('WEAK_PASSWORD', weakness);
@@ -482,7 +482,7 @@ export async function login(input: LoginInput, context: RequestContext) {
   const where = parseIdentifier(input.identifier);
   const identifier = 'email' in where ? where.email : where.phone;
 
-  await assertNotLocked(identifier);
+  await assertNotLocked(identifier, context.ip);
 
   const user = await prisma.user.findUnique({ where });
   let passwordOk = false;
@@ -493,7 +493,7 @@ export async function login(input: LoginInput, context: RequestContext) {
   }
 
   if (!user || !passwordOk) {
-    const locked = await recordFailedAttempt(identifier);
+    const locked = await recordFailedAttempt(identifier, context.ip);
     void audit(locked ? 'login.locked' : 'login.failed', context, { userId: user?.id ?? null });
     throw INVALID_CREDENTIALS();
   }
@@ -503,7 +503,7 @@ export async function login(input: LoginInput, context: RequestContext) {
     throw forbidden('ACCOUNT_SUSPENDED', 'This account has been suspended. Contact support.');
   }
 
-  await clearFailedAttempts(identifier);
+  await clearFailedAttempts(identifier, context.ip);
 
   const rehash = passwordNeedsRehash(user.passwordHash) ? await hashPassword(input.password) : null;
   await prisma.user.update({
@@ -790,12 +790,12 @@ async function confirmCurrentPassword(userId: number, currentPassword: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user || user.status !== 'active') throw unauthorized();
 
-  await assertNotLocked(user.email);
+  await assertNotLocked(user.email, PASSWORD_CONFIRMATION);
   if (!(await verifyPassword(user.passwordHash, currentPassword))) {
-    await recordFailedAttempt(user.email);
+    await recordFailedAttempt(user.email, PASSWORD_CONFIRMATION);
     throw badRequest('INCORRECT_PASSWORD', 'Your current password is incorrect.');
   }
-  await clearFailedAttempts(user.email);
+  await clearFailedAttempts(user.email, PASSWORD_CONFIRMATION);
   return user;
 }
 

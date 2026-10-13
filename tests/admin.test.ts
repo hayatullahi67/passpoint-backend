@@ -189,7 +189,7 @@ describe('users', () => {
     expect(suspended.body.user.status).toBe('suspended');
 
     // The token has not expired, but nothing works any more.
-    expect((await get('/api/estate/passes', resident)).status).toBe(403);
+    expect((await get('/api/estate/passes', resident)).status).toBe(401);
     expect((await get('/api/profile', resident)).status).toBe(401);
     expect((await request(app).post('/api/auth/refresh').send({ refreshToken: session.body.refreshToken })).status).toBe(401);
     const blocked = await login('ola@estate.test');

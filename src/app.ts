@@ -46,7 +46,8 @@ export function createApp() {
   app.set('etag', false);
   app.use('/api', noStore);
   // Needed for correct client IPs (rate limits, audit log) behind a proxy.
-  app.set('trust proxy', env.TRUST_PROXY);
+  // Vercel itself is always one proxy, so it is counted even if the setting was forgotten.
+  app.set('trust proxy', process.env['VERCEL'] ? Math.max(env.TRUST_PROXY, 1) : env.TRUST_PROXY);
 
   app.use(
     pinoHttp({

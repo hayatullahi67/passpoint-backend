@@ -2,6 +2,7 @@ import { audit, type RequestContext } from '../../lib/audit.js';
 import { generateCode, normalizeCode } from '../../lib/codes.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { isUniqueViolation, prisma } from '../../lib/prisma.js';
+import { matches } from '../../lib/search.js';
 import { readScan, signQr } from '../../lib/qr.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { AuthContext, MembershipScope } from '../auth/tokens.js';
@@ -134,7 +135,7 @@ export interface ListEventsQuery {
 export async function listEvents(scope: MembershipScope, query: ListEventsQuery) {
   const filters: Prisma.EventWhereInput[] = [await reachableEvents(scope)];
   if (query.status) filters.push({ status: query.status });
-  if (query.search) filters.push({ OR: [{ title: { contains: query.search, mode: 'insensitive' as const } }, { venue: { contains: query.search, mode: 'insensitive' as const } }] });
+  if (query.search) filters.push({ OR: [{ title: matches(query.search) }, { venue: matches(query.search) }] });
 
   const where = { AND: filters };
   const [total, events] = await Promise.all([
@@ -287,10 +288,10 @@ export async function listInvitations(scope: MembershipScope, eventId: number, q
     ...(query.search
       ? {
           OR: [
-            { guestName: { contains: query.search, mode: 'insensitive' as const } },
-            { phone: { contains: query.search, mode: 'insensitive' as const } },
-            { tableAssignment: { contains: query.search, mode: 'insensitive' as const } },
-            { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
+            { guestName: matches(query.search) },
+            { phone: matches(query.search) },
+            { tableAssignment: matches(query.search) },
+            { code: matches(normalizeCode(query.search) || query.search) },
           ],
         }
       : {}),
@@ -571,9 +572,9 @@ export async function listDoorLogs(scope: MembershipScope, eventId: number, quer
     ...(query.search
       ? {
           OR: [
-            { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
-            { invitation: { guestName: { contains: query.search, mode: 'insensitive' as const } } },
-            { officer: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
+            { code: matches(normalizeCode(query.search) || query.search) },
+            { invitation: { guestName: matches(query.search) } },
+            { officer: { fullName: matches(query.search) } },
           ],
         }
       : {}),

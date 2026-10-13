@@ -3,6 +3,7 @@ import { assertWindow, generateCode, localDate, normalizeCode } from '../../lib/
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { notifyMembers, notifyUsers } from '../../lib/notify.js';
 import { isUniqueViolation, prisma } from '../../lib/prisma.js';
+import { matches } from '../../lib/search.js';
 import { readScan, signQr } from '../../lib/qr.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { AuthContext, MembershipScope } from '../auth/tokens.js';
@@ -217,7 +218,7 @@ export async function listStudents(scope: MembershipScope, query: ListStudentsQu
   if (query.classId) filters.push({ classId: query.classId });
   if (query.search) {
     filters.push({
-      OR: [{ fullName: { contains: query.search, mode: 'insensitive' as const } }, { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } }],
+      OR: [{ fullName: matches(query.search) }, { code: matches(normalizeCode(query.search) || query.search) }],
     });
   }
 
@@ -889,10 +890,10 @@ export async function listGateLogs(scope: MembershipScope, query: ListLogsQuery)
   if (query.search) {
     filters.push({
       OR: [
-        { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
-        { student: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
-        { pickupPass: { collectorName: { contains: query.search, mode: 'insensitive' as const } } },
-        { officer: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
+        { code: matches(normalizeCode(query.search) || query.search) },
+        { student: { fullName: matches(query.search) } },
+        { pickupPass: { collectorName: matches(query.search) } },
+        { officer: { fullName: matches(query.search) } },
       ],
     });
   }

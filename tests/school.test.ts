@@ -689,6 +689,10 @@ describe('school admin: classes, staff and users', () => {
     const session = await request(app).post('/api/auth/login').send({ identifier: 'stella@example.test', password: 'starter passphrase 1' });
     expect(session.body.user.mustChangePassword).toBe(true);
     expect(session.body.activeMembership).toMatchObject({ role: 'teacher', canEnter: true, class: { name: 'Primary 2' } });
+    // Nothing works until the teacher has chosen their own password.
+    expect((await get('/api/school/attendance', session.body.accessToken)).body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    const chosen = await post('/api/profile/change-password', session.body.accessToken, { currentPassword: 'starter passphrase 1', newPassword: 'my own class passphrase' });
+    expect(chosen.status).toBe(200);
     expect((await get('/api/school/attendance', session.body.accessToken)).body.class.name).toBe('Primary 2');
 
     const parent = await post('/api/school-admin/users', school.admin, { fullName: 'Tunde Cole', email: 'tunde@example.test', password: 'starter passphrase 2', role: 'parent' });

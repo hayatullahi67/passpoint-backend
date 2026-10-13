@@ -437,14 +437,19 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
-/// Failed sign-in counter per identifier (email or phone), keyed by its hash
-/// so lockouts behave the same whether or not the account exists.
+/// Failed sign-in counters per identifier (email or phone): one per address
+/// that tried, and one shared. Keyed by hash, so lockouts behave the same
+/// whether or not the account exists.
 model LoginThrottle {
   identifierHash String    @id @db.Char(64)
+  /// On a per-address counter: the key of the identifier's shared counter,
+  /// so every counter for one identifier can be cleared together.
+  groupHash      String?   @db.Char(64)
   failedCount    Int       @default(0)
   lockedUntil    DateTime?
   lastFailedAt   DateTime  @default(now())
 
+  @@index([groupHash])
   @@map("login_throttles")
 }
 

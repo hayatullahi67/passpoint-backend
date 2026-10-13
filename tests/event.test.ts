@@ -521,6 +521,11 @@ describe('the organiser\'s security team', () => {
     expect(session.body.user.mustChangePassword).toBe(true);
     expect(session.body.activeMembership).toMatchObject({ role: 'event_security', canEnter: true, event: { id: org.summitId, title: 'Developers Summit' } });
     const guest = await invite(org, org.summitId);
+    // Nothing works until the officer has chosen their own password.
+    const tooEarly = await post(`/api/event/gate/invitations/${guest.id}/check-in`, session.body.accessToken);
+    expect(tooEarly.body.error.code).toBe('PASSWORD_CHANGE_REQUIRED');
+    const chosen = await post('/api/profile/change-password', session.body.accessToken, { currentPassword: 'starter passphrase 1', newPassword: 'my own door passphrase' });
+    expect(chosen.status).toBe(200);
     expect((await post(`/api/event/gate/invitations/${guest.id}/check-in`, session.body.accessToken)).status).toBe(200);
   });
 

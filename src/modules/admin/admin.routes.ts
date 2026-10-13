@@ -12,6 +12,7 @@ import { features } from '../../lib/features.js';
 import { notifyUsers } from '../../lib/notify.js';
 import { startOfLocalDay } from '../../lib/codes.js';
 import { prisma } from '../../lib/prisma.js';
+import { matches } from '../../lib/search.js';
 import { getSettings, SETTING_RULES, updateSettings } from '../../lib/settings.js';
 import { authenticate, authOf, requireSuperAdmin } from '../../middleware/authenticate.js';
 import { accountLimiter } from '../../middleware/rateLimiters.js';
@@ -105,7 +106,7 @@ adminRouter.get('/organizations', async (req, res) => {
   const where = {
     ...(query.status ? { status: query.status } : {}),
     ...(query.type ? { type: query.type } : {}),
-    ...(query.search ? { name: { contains: query.search, mode: 'insensitive' as const } } : {}),
+    ...(query.search ? { name: matches(query.search) } : {}),
   };
   const [total, organizations] = await Promise.all([
     prisma.organization.count({ where }),
@@ -294,9 +295,9 @@ adminRouter.get('/users', async (req, res) => {
     ...(query.search
       ? {
           OR: [
-            { fullName: { contains: query.search, mode: 'insensitive' as const } },
-            { email: { contains: query.search, mode: 'insensitive' as const } },
-            { phone: { contains: query.search, mode: 'insensitive' as const } },
+            { fullName: matches(query.search) },
+            { email: matches(query.search) },
+            { phone: matches(query.search) },
           ],
         }
       : {}),
@@ -418,10 +419,10 @@ function auditWhere(query: z.infer<typeof auditQuerySchema>) {
     ...(query.search
       ? {
           OR: [
-            { action: { contains: query.search, mode: 'insensitive' as const } },
-            { ip: { contains: query.search, mode: 'insensitive' as const } },
-            { user: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
-            { user: { email: { contains: query.search, mode: 'insensitive' as const } } },
+            { action: matches(query.search) },
+            { ip: matches(query.search) },
+            { user: { fullName: matches(query.search) } },
+            { user: { email: matches(query.search) } },
           ],
         }
       : {}),

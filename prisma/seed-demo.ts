@@ -17,6 +17,10 @@ const TESTER = {
 
 async function main() {
   if (isProduction) throw new Error('The demo tester must not be created in production.');
+  // Its password is written in this file, so it must never exist on a database others can reach.
+  if (!['localhost', '127.0.0.1'].includes(new URL(env.DATABASE_URL).hostname)) {
+    throw new Error('The demo tester can only be created on the local database (npm run db:local), never on Neon.');
+  }
 
   // Start clean: remove the previous tester and everything they registered.
   const previous = await prisma.user.findUnique({ where: { email: TESTER.email } });

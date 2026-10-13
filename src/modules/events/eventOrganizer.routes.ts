@@ -4,6 +4,7 @@ import { audit, requestContext } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { notifyUsers } from '../../lib/notify.js';
 import { isUniqueViolation, prisma } from '../../lib/prisma.js';
+import { matches } from '../../lib/search.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { authenticate, authOf, requireRole, scopeOf } from '../../middleware/authenticate.js';
 import { idParam, parse } from '../../middleware/validate.js';
@@ -72,9 +73,9 @@ eventOrganizerRouter.get('/members', async (req, res) => {
     ...(query.search
       ? {
           OR: [
-            { user: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
-            { user: { phone: { contains: query.search, mode: 'insensitive' as const } } },
-            { user: { email: { contains: query.search, mode: 'insensitive' as const } } },
+            { user: { fullName: matches(query.search) } },
+            { user: { phone: matches(query.search) } },
+            { user: { email: matches(query.search) } },
           ],
         }
       : {}),
