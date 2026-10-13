@@ -1,10 +1,7 @@
-import { existsSync } from 'node:fs';
-import path from 'node:path';
 import request from 'supertest';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
-import { env } from '../src/config/env.js';
 import { features } from '../src/lib/features.js';
 import { testOutbox } from '../src/lib/mailer.js';
 import { prisma } from '../src/lib/prisma.js';
@@ -466,7 +463,7 @@ describe('changing the sign-in email with confirmation', () => {
 
 // ===========================================================================
 describe('photo uploads', () => {
-  const uploadDir = path.resolve(env.UPLOAD_DIR);
+  const isStored = async (name: string) => (await prisma.storedPhoto.count({ where: { name } })) === 1;
   const picture = (format: 'png' | 'jpeg' = 'png', size = 1200) =>
     sharp({ create: { width: size, height: Math.round(size / 2), channels: 3, background: { r: 200, g: 30, b: 40 } } })
       [format]()
@@ -494,7 +491,7 @@ describe('photo uploads', () => {
     expect(res.body.user.photoUrl).toMatch(new RegExp(`^/api/users/${estate.adminUserId}/photo\\?v=[0-9a-f]{8}$`));
     const first = (await storedFile('sarah@estate.test'))!;
     expect(first).toMatch(/^[0-9a-f-]{36}\.webp$/);
-    expect(existsSync(path.join(uploadDir, first))).toBe(true);
+    expect(await isStored(first)).toBe(true);
 
     const fetched = await get(res.body.user.photoUrl, estate.admin).buffer(true).parse((response, done) => {
       const chunks: Buffer[] = [];
@@ -522,12 +519,12 @@ describe('photo uploads', () => {
     await upload('/api/profile/photo', estate.admin, await picture());
     const second = (await storedFile('sarah@estate.test'))!;
     expect(second).not.toBe(first);
-    expect(existsSync(path.join(uploadDir, first))).toBe(false);
-    expect(existsSync(path.join(uploadDir, second))).toBe(true);
+    expect(await isStored(first)).toBe(false);
+    expect(await isStored(second)).toBe(true);
 
     const removed = await request(app).delete('/api/profile/photo').set(bearer(estate.admin));
     expect(removed.body.user.photoUrl).toBeNull();
-    expect(existsSync(path.join(uploadDir, second))).toBe(false);
+    expect(await isStored(second)).toBe(false);
     expect((await get(url, estate.admin)).status).toBe(404);
   });
 
@@ -600,6 +597,6 @@ describe('photo uploads', () => {
     expect((await request(app).delete(url).set(bearer(teacher.token))).status).toBe(403);
     const removed = await request(app).delete(url).set(bearer(school.admin));
     expect(removed.body.student.photoUrl).toBeNull();
-    expect(existsSync(path.join(uploadDir, stored))).toBe(false);
+    expect(await isStored(stored)).toBe(false);
   });
 });

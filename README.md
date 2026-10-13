@@ -1,6 +1,6 @@
 # PassPoint Backend
 
-Express + TypeScript API for the PassPoint app, backed by MySQL (XAMPP).
+Express + TypeScript API for the PassPoint app, backed by PostgreSQL. It runs on Vercel with a Neon database.
 It covers accounts (sign-up for every role, sign-in, choosing an
 organisation/role, the profile, approvals) and the whole estate side: visitor
 codes with time windows, the gate, the gate log, dashboard numbers, members
@@ -10,11 +10,19 @@ the security team; and the super admin console.
 
 ## Running it
 
-1. Start **MySQL** in the XAMPP control panel.
-2. In this folder:
+Nothing has to be installed for the database: a PostgreSQL comes with the
+project and keeps its data in the `.pgdata` folder.
+
+1. In one terminal, start the database and leave it open:
 
    ```bash
    npm install          # first time only
+   npm run db:local     # PostgreSQL on port 5433
+   ```
+
+2. In a second terminal:
+
+   ```bash
    npm run db:deploy    # creates/updates the tables
    npm run seed         # creates the super admin from .env
    npm run dev          # http://localhost:4000
@@ -26,7 +34,8 @@ secret is missing or too short.
 | Command | What it does |
 |---|---|
 | `npm run dev` | Start with auto-reload |
-| `npm test` | Run the tests against the separate `passpoint_test` database |
+| `npm run db:local` | Start the local database (leave the window open) |
+| `npm test` | Run the tests against the separate `passpoint_test` database (starts the local database by itself if needed) |
 | `npm run typecheck` | Type-check without building |
 | `npm run build` / `npm start` | Compile to `dist/` and run the compiled server |
 | `npm run db:migrate` | Create a migration after editing `prisma/schema.prisma` |
@@ -663,7 +672,7 @@ every QR already issued stop scanning (typed codes keep working).
 ## Photos
 
 Profile pictures and student photos are uploaded as `multipart/form-data` with
-one file in a field named `photo` (JPG, PNG or WebP, up to 5 MB).
+one file in a field named `photo` (JPG, PNG or WebP, up to 4 MB).
 
 | Method | Path | Who |
 |---|---|---|
@@ -674,9 +683,11 @@ one file in a field named `photo` (JPG, PNG or WebP, up to 5 MB).
 
 The picture is decoded and re-saved as WebP (longest side 800 px), which
 rejects files that only pretend to be pictures and removes hidden data such
-as the GPS location. Files get random names and are never public: the app
-loads `photoUrl` with its token, like any other request. They are kept in
-`UPLOAD_DIR` (default `./uploads`), which must be backed up with the database.
+as the GPS location. Pictures get random names and are never public: the app
+loads `photoUrl` with its token, like any other request. They are kept in the
+database (the `photos` table), because the host has no disk of its own. A
+picture is about 50 to 100 KB, so thousands fit; if they ever outgrow the
+database, only `src/lib/uploads.ts` has to change to store them elsewhere.
 
 ## Notifications
 
@@ -743,7 +754,8 @@ for residents the `house` and street, for teachers the `class`.
 - Sign-in failures always return the same message, and take the same time,
   whether or not the account exists.
 - An email or phone is **locked** after repeated failures (15 min, doubling).
-- Per-address **rate limits** on sign-in, sign-up, refresh and the lists.
+- Per-address **rate limits** on sign-in, sign-up, refresh and the lists,
+  counted in the database so every copy of the API shares the same count.
 - **Short-lived access tokens** (15 min), signed with a pinned algorithm.
 - **Refresh tokens** are random, stored only as hashes, single use, and the
   whole session is revoked if a used one is presented again.
@@ -771,13 +783,46 @@ for residents the `house` and street, for teachers the `class`.
   secrets and tokens redacted from logs.
 - An `audit_logs` table records sign-ins, lockouts, token reuse and approvals.
 
-## Before going live
+## Going live (Vercel + Neon)
 
-- Serve the API over **HTTPS** only.
-- Create a dedicated MySQL user with a password; do not use `root`.
-- Keep the database on the same machine or a private network as the API.
-- Generate new `JWT_ACCESS_SECRET` and `PASSWORD_PEPPER` values for production
-  and never change the pepper afterwards.
-- Set `MAIL_MODE=smtp` with a real provider, and send from your own domain.
-- Put `UPLOAD_DIR` on storage that is backed up (or move photos to cloud storage).
-- Generate a new `QR_SIGNING_SECRET` and never change it afterwards.
+The code is pushed to GitHub and Vercel deploys it on every push. Vercel runs
+the app exported from `src/app.ts`; its build step (`npm run vercel-build`)
+creates or updates the tables in the Neon database.
+
+Settings to add in Vercel (Project, Settings, Environment Variables). None of
+them come from the `.env` on your computer automatically:
+
+| Setting | Value |
+|---|---|
+| `DATABASE_URL` | Neon connection string, the **pooled** one (its host contains `-pooler`) |
+| `DIRECT_URL` | Neon connection string, the **direct** one (used only to create tables) |
+| `JWT_ACCESS_SECRET`, `PASSWORD_PEPPER`, `QR_SIGNING_SECRET` | New long random values. Never change the pepper or the QR secret afterwards: passwords and printed QR codes depend on them. |
+| `SUPER_ADMIN_EMAIL`, `SUPER_ADMIN_PASSWORD` and the other super admin values | As in `.env.example` |
+| `MAIL_MODE` and the `EMAILJS_*` values | As in your `.env` |
+| `REQUIRE_EMAIL_VERIFICATION` | `true` |
+| `FIREBASE_SERVICE_ACCOUNT` | The whole content of `firebase-service-account.json` |
+| `TRUST_PROXY` | `1` (so each phone is counted by its own address) |
+| `APP_TIMEZONE` | `Africa/Lagos` (already the default). Decides what "today" is for attendance and dashboard numbers; the host's own clock is GMT. |
+
+After the first deploy, create the super admin once, from your computer, with
+`DATABASE_URL` pointing at Neon: `npm run seed`.
+
+Things to know:
+
+- Vercel's free plan is for non-commercial use; a product with paying
+  customers needs the Pro plan.
+- The API is frozen as soon as it replies. Work that finishes later (audit
+  log, push, email) goes through `inBackground` in `src/lib/background.ts`.
+- Nothing may be kept in memory or on disk between requests. Photos and
+  request counters are in the database for that reason.
+- A request cannot be larger than 4.5 MB.
+- The API must run in the same region as the database, or every database
+  question crosses an ocean. `vercel.json` sets the region: `cle1` (Ohio) to
+  match a Neon project in US East (Ohio). If the Neon project is ever
+  recreated in Europe (Frankfurt), change it to `fra1`.
+- From a computer in Nigeria the Neon database is slow (about a quarter of a
+  second per question). For everyday work, `npm run db:local` with the local
+  address in `.env` is much faster.
+- If `npm run db:deploy` says `P1001`, the database was asleep. Run it again.
+- Neon pauses an unused database and wakes it on the next request, which adds
+  about a second to that one request.

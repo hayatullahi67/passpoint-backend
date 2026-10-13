@@ -4,7 +4,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 // The three organisation types and their roles are fixed in code
@@ -165,7 +165,7 @@ model User {
   isSuperAdmin Boolean    @default(false)
   /// When the user proved they own the email, by typing the code sent to it.
   emailVerifiedAt DateTime?
-  /// File name of the profile picture inside the uploads folder.
+  /// Name of the profile picture in the photos table.
   photoFile    String?    @db.VarChar(100)
   /// Set when an admin created the account; cleared when the user picks their own password.
   mustChangePassword Boolean @default(false)
@@ -461,7 +461,7 @@ model Student {
   parentMembershipId Int?
   releaseMode        ReleaseMode   @default(authorized_pickup)
   status             StudentStatus @default(pending)
-  /// File name of the student's photo inside the uploads folder.
+  /// Name of the student's photo in the photos table.
   photoFile          String?       @db.VarChar(100)
   reviewedById       Int?
   reviewedAt         DateTime?
@@ -708,6 +708,28 @@ model Notification {
   @@index([userId, readAt])
   @@index([userId, id])
   @@map("notifications")
+}
+
+/// An uploaded picture (profile or student photo). Kept in the database
+/// because the host has no disk that survives between requests.
+model StoredPhoto {
+  name      String   @id @db.VarChar(100)
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  @@map("photos")
+}
+
+/// How many requests one address has made to one group of routes in the
+/// current window (see src/middleware/rateLimiters.ts).
+model RateLimit {
+  key     String @id @db.VarChar(100)
+  hits    Int
+  /// When the window ends, in milliseconds since 1970.
+  resetAt BigInt
+
+  @@index([resetAt])
+  @@map("rate_limits")
 }
 
 /// Platform-wide rules the super admin can change (see src/lib/settings.ts).

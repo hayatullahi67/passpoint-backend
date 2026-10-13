@@ -37,7 +37,7 @@ async function listActive<Select extends Record<string, true>>(
   const where = {
     type,
     status: 'active' as const,
-    ...(search ? { name: { contains: search } } : {}),
+    ...(search ? { name: { contains: search, mode: 'insensitive' as const } } : {}),
   };
   const [total, items] = await Promise.all([
     prisma.organization.count({ where }),
@@ -158,7 +158,7 @@ eventsRouter.get('/', async (req, res) => {
     status: 'active' as const,
     startsAt: { gte: new Date(Date.now() - DAY_MS) },
     organization: { type: 'event' as const, status: 'active' as const },
-    ...(search ? { OR: [{ title: { contains: search } }, { organization: { name: { contains: search } } }] } : {}),
+    ...(search ? { OR: [{ title: { contains: search, mode: 'insensitive' as const } }, { organization: { name: { contains: search, mode: 'insensitive' as const } } }] } : {}),
   };
   const [total, events] = await Promise.all([
     prisma.event.count({ where }),

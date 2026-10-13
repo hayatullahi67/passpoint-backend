@@ -10,6 +10,7 @@ import { audit, requestContext } from '../../lib/audit.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { features } from '../../lib/features.js';
 import { notifyUsers } from '../../lib/notify.js';
+import { startOfLocalDay } from '../../lib/codes.js';
 import { prisma } from '../../lib/prisma.js';
 import { getSettings, SETTING_RULES, updateSettings } from '../../lib/settings.js';
 import { authenticate, authOf, requireSuperAdmin } from '../../middleware/authenticate.js';
@@ -31,8 +32,7 @@ const search = z.string().trim().min(1).max(100).optional();
 const PAGE_SIZE = 20;
 
 function startOfToday(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return startOfLocalDay();
 }
 
 // ---------------------------------------------------------------------------
@@ -105,7 +105,7 @@ adminRouter.get('/organizations', async (req, res) => {
   const where = {
     ...(query.status ? { status: query.status } : {}),
     ...(query.type ? { type: query.type } : {}),
-    ...(query.search ? { name: { contains: query.search } } : {}),
+    ...(query.search ? { name: { contains: query.search, mode: 'insensitive' as const } } : {}),
   };
   const [total, organizations] = await Promise.all([
     prisma.organization.count({ where }),
@@ -294,9 +294,9 @@ adminRouter.get('/users', async (req, res) => {
     ...(query.search
       ? {
           OR: [
-            { fullName: { contains: query.search } },
-            { email: { contains: query.search } },
-            { phone: { contains: query.search } },
+            { fullName: { contains: query.search, mode: 'insensitive' as const } },
+            { email: { contains: query.search, mode: 'insensitive' as const } },
+            { phone: { contains: query.search, mode: 'insensitive' as const } },
           ],
         }
       : {}),
@@ -418,10 +418,10 @@ function auditWhere(query: z.infer<typeof auditQuerySchema>) {
     ...(query.search
       ? {
           OR: [
-            { action: { contains: query.search } },
-            { ip: { contains: query.search } },
-            { user: { fullName: { contains: query.search } } },
-            { user: { email: { contains: query.search } } },
+            { action: { contains: query.search, mode: 'insensitive' as const } },
+            { ip: { contains: query.search, mode: 'insensitive' as const } },
+            { user: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
+            { user: { email: { contains: query.search, mode: 'insensitive' as const } } },
           ],
         }
       : {}),

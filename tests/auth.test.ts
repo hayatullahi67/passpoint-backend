@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { hashPassword } from '../src/modules/auth/password.js';
-import { resetDatabase } from './helpers.js';
+import { auditTrail, resetDatabase } from './helpers.js';
 
 const app = createApp();
 const PASSWORD = 'correct horse battery';
@@ -864,8 +864,8 @@ describe('editing the profile', () => {
     const estates = await request(app).get('/api/estates');
     expect(estates.body.estates[0].name).toBe('Emerald Court Estate Phase 2');
 
-    const trail = await prisma.auditLog.findFirst({ where: { action: 'account.profile_updated' }, orderBy: { id: 'desc' } });
-    expect(JSON.parse(trail!.metadata!).renamed).toEqual({
+    const trail = await auditTrail('account.profile_updated', 'renamed');
+    expect(JSON.parse(trail.metadata!).renamed).toEqual({
       from: 'Emerald Court Estate',
       to: 'Emerald Court Estate Phase 2',
     });
@@ -1144,7 +1144,7 @@ describe('editing the profile', () => {
     expect(session.status).toBe(200);
     expect(session.body.activeMembership).toMatchObject({ role: 'estate_admin', organization: { id: organizationId } });
 
-    const trail = await prisma.auditLog.findFirst({ where: { action: 'account.email_changed' } });
+    const trail = await auditTrail('account.email_changed');
     expect(JSON.parse(trail!.metadata!)).toMatchObject({ from: 'sarah@estate.test', to: 'sarah.new@estate.test' });
   });
 });

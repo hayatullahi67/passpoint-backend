@@ -72,9 +72,9 @@ eventOrganizerRouter.get('/members', async (req, res) => {
     ...(query.search
       ? {
           OR: [
-            { user: { fullName: { contains: query.search } } },
-            { user: { phone: { contains: query.search } } },
-            { user: { email: { contains: query.search } } },
+            { user: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
+            { user: { phone: { contains: query.search, mode: 'insensitive' as const } } },
+            { user: { email: { contains: query.search, mode: 'insensitive' as const } } },
           ],
         }
       : {}),

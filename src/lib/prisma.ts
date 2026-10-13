@@ -1,17 +1,10 @@
-import { PrismaMariaDb } from '@prisma/adapter-mariadb';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { env } from '../config/env.js';
 import { PrismaClient } from '../generated/prisma/client.js';
 
-const url = new URL(env.DATABASE_URL);
-
-const adapter = new PrismaMariaDb({
-  host: url.hostname,
-  port: url.port ? Number(url.port) : 3306,
-  user: decodeURIComponent(url.username),
-  password: decodeURIComponent(url.password),
-  database: url.pathname.replace(/^\//, ''),
-  connectionLimit: 10,
-});
+// A small pool: on Vercel many copies of the API run at once, and they all
+// share the database's connection limit.
+const adapter = new PrismaPg({ connectionString: env.DATABASE_URL, max: 5 });
 
 export const prisma = new PrismaClient({ adapter });
 

@@ -5,7 +5,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
 
-  DATABASE_URL: z.string().startsWith('mysql://', 'DATABASE_URL must be a mysql:// connection string'),
+  DATABASE_URL: z.string().regex(/^postgres(ql)?:\/\//, 'DATABASE_URL must be a postgresql:// connection string'),
 
   // Signs access tokens. Long and random; rotating it signs everyone out.
   JWT_ACCESS_SECRET: z.string().min(48, 'JWT_ACCESS_SECRET must be at least 48 characters'),
@@ -38,9 +38,11 @@ const envSchema = z.object({
     .default('true')
     .transform((value) => value === 'true'),
 
-  UPLOAD_DIR: z.string().min(1).default('./uploads'),
-  // The Firebase key used to push notifications to phones. Without the file, pushes are simply not sent.
+  // The Firebase key used to push notifications to phones. Without it, pushes are simply not sent.
+  // On a computer it is read from the file; on the host, where there is no file, the whole
+  // key is pasted into FIREBASE_SERVICE_ACCOUNT (as it is, or base64-encoded).
   FIREBASE_SERVICE_ACCOUNT_FILE: z.string().min(1).default('./firebase-service-account.json'),
+  FIREBASE_SERVICE_ACCOUNT: z.string().optional(),
 
   LOGIN_MAX_FAILED_ATTEMPTS: z.coerce.number().int().min(3).max(20).default(5),
   LOGIN_LOCK_MINUTES: z.coerce.number().int().min(1).max(1440).default(15),
@@ -49,6 +51,20 @@ const envSchema = z.object({
   CORS_ORIGINS: z.string().default(''),
   // Number of reverse proxies in front of the API (0 when run directly).
   TRUST_PROXY: z.coerce.number().int().min(0).max(5).default(0),
+
+  // The time zone that decides what "today" is (attendance dates, dashboard numbers).
+  // The host's own clock is GMT, which is an hour behind Nigeria.
+  APP_TIMEZONE: z
+    .string()
+    .default('Africa/Lagos')
+    .refine((zone) => {
+      try {
+        new Intl.DateTimeFormat('en', { timeZone: zone });
+        return true;
+      } catch {
+        return false;
+      }
+    }, 'APP_TIMEZONE must be a time zone name such as Africa/Lagos'),
 
   SUPER_ADMIN_NAME: z.string().default('Platform Super Admin'),
   SUPER_ADMIN_EMAIL: z.string().optional(),

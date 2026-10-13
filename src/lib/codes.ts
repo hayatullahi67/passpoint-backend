@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { env } from '../config/env.js';
 import { badRequest } from './errors.js';
 import { getSettings } from './settings.js';
 
@@ -40,9 +41,31 @@ export async function assertWindow(validFrom: Date, validTo: Date, now: Date): P
   }
 }
 
-/** Today's calendar date on the server, as YYYY-MM-DD. */
+// The wall clock in the app's time zone (APP_TIMEZONE), whatever clock the server itself runs on.
+const wallClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: env.APP_TIMEZONE,
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+});
+
+function wallClockParts(at: Date): Record<string, string> {
+  return Object.fromEntries(wallClock.formatToParts(at).map((part) => [part.type, part.value]));
+}
+
+/** The calendar date in the app's time zone, as YYYY-MM-DD. */
 export function localDate(at: Date = new Date()): string {
-  const month = String(at.getMonth() + 1).padStart(2, '0');
-  const day = String(at.getDate()).padStart(2, '0');
-  return `${at.getFullYear()}-${month}-${day}`;
+  const parts = wallClockParts(at);
+  return `${parts['year']}-${parts['month']}-${parts['day']}`;
+}
+
+/** The moment the current day began in the app's time zone. */
+export function startOfLocalDay(at: Date = new Date()): Date {
+  const parts = wallClockParts(at);
+  const sinceMidnight = (Number(parts['hour']) * 3600 + Number(parts['minute']) * 60 + Number(parts['second'])) * 1000;
+  return new Date(Math.floor(at.getTime() / 1000) * 1000 - sinceMidnight);
 }

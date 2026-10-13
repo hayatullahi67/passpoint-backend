@@ -217,7 +217,7 @@ export async function listStudents(scope: MembershipScope, query: ListStudentsQu
   if (query.classId) filters.push({ classId: query.classId });
   if (query.search) {
     filters.push({
-      OR: [{ fullName: { contains: query.search } }, { code: { contains: normalizeCode(query.search) || query.search } }],
+      OR: [{ fullName: { contains: query.search, mode: 'insensitive' as const } }, { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } }],
     });
   }
 
@@ -889,10 +889,10 @@ export async function listGateLogs(scope: MembershipScope, query: ListLogsQuery)
   if (query.search) {
     filters.push({
       OR: [
-        { code: { contains: normalizeCode(query.search) || query.search } },
-        { student: { fullName: { contains: query.search } } },
-        { pickupPass: { collectorName: { contains: query.search } } },
-        { officer: { fullName: { contains: query.search } } },
+        { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
+        { student: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
+        { pickupPass: { collectorName: { contains: query.search, mode: 'insensitive' as const } } },
+        { officer: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
       ],
     });
   }

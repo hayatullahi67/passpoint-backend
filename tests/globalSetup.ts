@@ -1,12 +1,18 @@
 import { execSync } from 'node:child_process';
-import 'dotenv/config';
+import { localDatabaseUrl, startLocalDatabase } from '../prisma/local-db.js';
 
-/** Brings the test database schema up to date before any test runs. */
-export default function setup() {
-  const url = new URL(process.env['DATABASE_URL'] ?? 'mysql://root:@localhost:3306/passpoint');
-  url.pathname = '/passpoint_test';
+/**
+ * Starts the local database if it is not already running, and brings the
+ * test database's tables up to date before any test runs.
+ */
+export default async function setup() {
+  const stop = await startLocalDatabase(['passpoint_test']);
   execSync('npx prisma migrate deploy', {
     stdio: 'pipe',
-    env: { ...process.env, DATABASE_URL: url.toString() },
+    // Both addresses: prisma.config.ts prefers DIRECT_URL, which .env points at the real database.
+    env: { ...process.env, DATABASE_URL: localDatabaseUrl('passpoint_test'), DIRECT_URL: localDatabaseUrl('passpoint_test') },
   });
+  return async () => {
+    await stop?.();
+  };
 }

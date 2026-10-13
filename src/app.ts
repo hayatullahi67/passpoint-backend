@@ -121,3 +121,6 @@ export function createApp() {
 
   return app;
 }
+
+// Vercel runs the app exported here. On a computer, src/server.ts starts it instead.
+export default createApp();

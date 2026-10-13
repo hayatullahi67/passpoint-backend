@@ -3,7 +3,7 @@ import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/e
 import { notifyUsers } from '../../lib/notify.js';
 import { isUniqueViolation, prisma } from '../../lib/prisma.js';
 import { readScan, signQr } from '../../lib/qr.js';
-import { assertWindow, generateCode, normalizeCode } from '../../lib/codes.js';
+import { assertWindow, generateCode, normalizeCode, startOfLocalDay } from '../../lib/codes.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { AuthContext, MembershipScope } from '../auth/tokens.js';
 
@@ -212,7 +212,7 @@ export async function listPasses(scope: MembershipScope, query: ListPassesQuery)
 
   if (query.search) {
     filters.push({
-      OR: [{ visitorName: { contains: query.search } }, { code: { contains: normalizeCode(query.search) || query.search } }],
+      OR: [{ visitorName: { contains: query.search, mode: 'insensitive' as const } }, { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } }],
     });
   }
 
@@ -446,10 +446,10 @@ export async function listGateLogs(scope: MembershipScope, query: ListLogsQuery)
   if (query.search) {
     filters.push({
       OR: [
-        { code: { contains: normalizeCode(query.search) || query.search } },
-        { pass: { visitorName: { contains: query.search } } },
-        { pass: { createdBy: { fullName: { contains: query.search } } } },
-        { officer: { fullName: { contains: query.search } } },
+        { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
+        { pass: { visitorName: { contains: query.search, mode: 'insensitive' as const } } },
+        { pass: { createdBy: { fullName: { contains: query.search, mode: 'insensitive' as const } } } },
+        { officer: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
       ],
     });
   }
@@ -501,8 +501,7 @@ export async function listGateLogs(scope: MembershipScope, query: ListLogsQuery)
 // ---------------------------------------------------------------------------
 
 function startOfToday(): Date {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return startOfLocalDay();
 }
 
 /** The counters on each estate role's home screen. */

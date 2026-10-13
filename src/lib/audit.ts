@@ -1,4 +1,5 @@
 import type { Request } from 'express';
+import { inBackground } from './background.js';
 import { logger } from './logger.js';
 import { prisma } from './prisma.js';
 
@@ -14,14 +15,10 @@ export function requestContext(req: Request): RequestContext {
   };
 }
 
-/**
- * Records a security event. Never throws: a failed audit write must not
- * break the request it describes.
- */
-export async function audit(
+async function write(
   action: string,
   context: RequestContext,
-  options: { userId?: number | null; metadata?: Record<string, unknown> } = {},
+  options: { userId?: number | null; metadata?: Record<string, unknown> },
 ): Promise<void> {
   try {
     await prisma.auditLog.create({
@@ -36,4 +33,19 @@ export async function audit(
   } catch (error) {
     logger.error({ err: error, action }, 'Failed to write audit log');
   }
+}
+
+/**
+ * Records a security event. Never throws: a failed audit write must not
+ * break the request it describes. Callers do not wait for it, so it is
+ * registered as background work to make sure it is still written.
+ */
+export function audit(
+  action: string,
+  context: RequestContext,
+  options: { userId?: number | null; metadata?: Record<string, unknown> } = {},
+): Promise<void> {
+  const work = write(action, context, options);
+  inBackground(work);
+  return work;
 }

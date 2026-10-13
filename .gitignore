@@ -1,6 +1,7 @@
 node_modules/
 dist/
 uploads/
+.pgdata/
 mail-preview.html
 .env
 .env.*

@@ -20,12 +20,14 @@ let messaging: Messaging | null = null;
 function connect(): Messaging | null {
   if (isTest) return null;
   const file = path.resolve(env.FIREBASE_SERVICE_ACCOUNT_FILE);
-  if (!existsSync(file)) {
+  const pasted = env.FIREBASE_SERVICE_ACCOUNT?.trim();
+  if (!pasted && !existsSync(file)) {
     logger.warn(`Push notifications are off: ${env.FIREBASE_SERVICE_ACCOUNT_FILE} was not found. In-app notifications still work.`);
     return null;
   }
   try {
-    const app = initializeApp({ credential: cert(JSON.parse(readFileSync(file, 'utf8'))) });
+    const key = !pasted ? readFileSync(file, 'utf8') : pasted.startsWith('{') ? pasted : Buffer.from(pasted, 'base64').toString('utf8');
+    const app = initializeApp({ credential: cert(JSON.parse(key)) });
     return getMessaging(app);
   } catch (error) {
     logger.error({ err: error }, 'Push notifications are off: the Firebase key could not be loaded');

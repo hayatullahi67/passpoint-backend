@@ -3,7 +3,7 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { hashPassword } from '../src/modules/auth/password.js';
-import { resetDatabase } from './helpers.js';
+import { auditTrail, resetDatabase } from './helpers.js';
 
 const app = createApp();
 const PASSWORD = 'correct horse battery';
@@ -351,7 +351,7 @@ describe('platform settings', () => {
     expect(refused.body.error.message).toBe('A code can be valid for at most 1 day(s).');
 
     await settle();
-    const trail = await prisma.auditLog.findFirstOrThrow({ where: { action: 'settings.changed' } });
+    const trail = await auditTrail('settings.changed');
     expect(JSON.parse(trail.metadata!)).toEqual({
       before: { passMaxWindowDays: 7, passMaxDaysAhead: 31 },
       after: { passMaxWindowDays: 1, passMaxDaysAhead: 31 },

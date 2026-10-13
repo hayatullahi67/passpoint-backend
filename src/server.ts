@@ -4,7 +4,7 @@ import { logger } from './lib/logger.js';
 import { prisma } from './lib/prisma.js';
 
 async function main() {
-  // Fail fast with a clear message if MySQL is not running.
+  // Fail fast with a clear message if the database cannot be reached.
   await prisma.$queryRaw`SELECT 1`;
 
   const server = createApp().listen(env.PORT, () => {
@@ -23,6 +23,6 @@ async function main() {
 }
 
 main().catch((error) => {
-  logger.fatal({ err: error }, 'Could not start the API. Is MySQL running in XAMPP?');
+  logger.fatal({ err: error }, 'Could not start the API. Is the database running? (npm run db:local)');
   process.exit(1);
 });

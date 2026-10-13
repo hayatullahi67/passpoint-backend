@@ -1,5 +1,6 @@
 import nodemailer from 'nodemailer';
 import { env, isProduction, isTest } from '../config/env.js';
+import { inBackground } from './background.js';
 import { logger } from './logger.js';
 
 /** One email, described by its parts so it can be laid out properly. */
@@ -177,6 +178,7 @@ const EMAILJS_URL ='https://api.emailjs.com/api/v1.0/email/send';
 // EmailJS accepts one request a second; sends are queued a little further apart.
 const EMAILJS_GAP_MS = 1100;
 let emailJsQueue: Promise<void> = Promise.resolve();
+let lastEmailJsAt = 0;
 
 /** Sends through EmailJS. Returns the problem as text, or null when accepted. */
 export async function sendWithEmailJs(mail: Mail): Promise<string | null> {
@@ -205,13 +207,15 @@ export async function sendWithEmailJs(mail: Mail): Promise<string | null> {
 
 function queueEmailJs(mail: Mail): Promise<void> {
   const send = emailJsQueue.then(async () => {
+    const wait = lastEmailJsAt + EMAILJS_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     const problem = await sendWithEmailJs(mail);
+    lastEmailJsAt = Date.now();
     if (problem) {
       logger.error({ to: mail.to, subject: mail.subject, problem }, 'Failed to send email');
       // While developing, show the email here so a sending problem does not block testing.
       if (!isProduction) printMail(mail, 'NOT SENT: EmailJS refused it, see the error above');
     }
-    await new Promise((resolve) => setTimeout(resolve, EMAILJS_GAP_MS));
   });
   // Keep the queue going even if one send throws.
   emailJsQueue = send.catch(() => undefined);
@@ -224,7 +228,7 @@ function queueEmailJs(mail: Mail): Promise<void> {
  * Never throws: a mail problem is logged, and must not break the request
  * that triggered it.
  */
-export async function sendMail(mail: Mail): Promise<void> {
+async function deliverMail(mail: Mail): Promise<void> {
   try {
     if (isTest) {
       testOutbox.push({ ...mail, text: toText(mail) });
@@ -242,4 +246,11 @@ export async function sendMail(mail: Mail): Promise<void> {
   } catch (error) {
     logger.error({ err: error, to: mail.to, subject: mail.subject }, 'Failed to send email');
   }
+}
+
+/** Sends one email (see above). Still delivered if the caller does not wait for it. */
+export function sendMail(mail: Mail): Promise<void> {
+  const work = deliverMail(mail);
+  inBackground(work);
+  return work;
 }

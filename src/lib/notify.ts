@@ -1,4 +1,5 @@
 import type { RoleKey } from '../config/organizationTypes.js';
+import { inBackground } from './background.js';
 import { logger } from './logger.js';
 import { prisma } from './prisma.js';
 import { sendPush } from './push.js';
@@ -37,7 +38,7 @@ export async function notifyUsers(userIds: (number | null | undefined)[], notice
       })),
     });
 
-    void deliver(recipients, notice, data);
+    inBackground(deliver(recipients, notice, data));
   } catch (error) {
     logger.error({ err: error, type: notice.type }, 'Failed to save notifications');
   }

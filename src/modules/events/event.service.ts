@@ -134,7 +134,7 @@ export interface ListEventsQuery {
 export async function listEvents(scope: MembershipScope, query: ListEventsQuery) {
   const filters: Prisma.EventWhereInput[] = [await reachableEvents(scope)];
   if (query.status) filters.push({ status: query.status });
-  if (query.search) filters.push({ OR: [{ title: { contains: query.search } }, { venue: { contains: query.search } }] });
+  if (query.search) filters.push({ OR: [{ title: { contains: query.search, mode: 'insensitive' as const } }, { venue: { contains: query.search, mode: 'insensitive' as const } }] });
 
   const where = { AND: filters };
   const [total, events] = await Promise.all([
@@ -287,10 +287,10 @@ export async function listInvitations(scope: MembershipScope, eventId: number, q
     ...(query.search
       ? {
           OR: [
-            { guestName: { contains: query.search } },
-            { phone: { contains: query.search } },
-            { tableAssignment: { contains: query.search } },
-            { code: { contains: normalizeCode(query.search) || query.search } },
+            { guestName: { contains: query.search, mode: 'insensitive' as const } },
+            { phone: { contains: query.search, mode: 'insensitive' as const } },
+            { tableAssignment: { contains: query.search, mode: 'insensitive' as const } },
+            { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
           ],
         }
       : {}),
@@ -571,9 +571,9 @@ export async function listDoorLogs(scope: MembershipScope, eventId: number, quer
     ...(query.search
       ? {
           OR: [
-            { code: { contains: normalizeCode(query.search) || query.search } },
-            { invitation: { guestName: { contains: query.search } } },
-            { officer: { fullName: { contains: query.search } } },
+            { code: { contains: normalizeCode(query.search) || query.search, mode: 'insensitive' as const } },
+            { invitation: { guestName: { contains: query.search, mode: 'insensitive' as const } } },
+            { officer: { fullName: { contains: query.search, mode: 'insensitive' as const } } },
           ],
         }
       : {}),
