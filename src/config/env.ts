@@ -71,7 +71,8 @@ const envSchema = z.object({
   SUPER_ADMIN_PASSWORD: z.string().optional(),
 });
 
-const parsed = envSchema.safeParse(process.env);
+// On Vercel the API is always the live one, whatever NODE_ENV says there.
+const parsed = envSchema.safeParse(process.env['VERCEL'] ? { ...process.env, NODE_ENV: 'production' } : process.env);
 
 if (!parsed.success) {
   const problems = parsed.error.issues.map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`);
