@@ -1,3 +1,5 @@
+// Adds req.auth to Express requests. Named here because Vercel checks files one by one.
+/// <reference path="../types/express.d.ts" />
 import type { NextFunction, Request, Response } from 'express';
 import type { RoleKey } from '../config/organizationTypes.js';
 import { forbidden, unauthorized } from '../lib/errors.js';
