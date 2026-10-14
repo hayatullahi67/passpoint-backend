@@ -68,16 +68,22 @@ function limiter(name: string, windowMinutes: number, limit: number, message: st
   });
 }
 
+// Mobile networks put many phones behind one shared address (carrier NAT), so
+// these limits are per address, not per person: they must leave room for a
+// whole estate or school on the same network. Password guessing is stopped
+// mainly by the per-account lockout (src/modules/auth/throttle.ts), and codes
+// are too long to guess within these numbers.
+
 /** Ceiling for any one address across the whole API. */
-export const globalLimiter = limiter('global', 15, 600, 'Too many requests. Please slow down.');
+export const globalLimiter = limiter('global', 15, 3000, 'Too many requests. Please slow down.');
 
 // Per-address limits on the endpoints attackers hammer. These sit in front of
 // the per-account lockout, which stops slow guessing spread across addresses.
-export const loginLimiter = limiter('login', 15, 20, 'Too many sign-in attempts. Try again later.');
-export const registerLimiter = limiter('register', 60, 15, 'Too many sign-up attempts. Try again later.');
-export const refreshLimiter = limiter('refresh', 15, 120, 'Too many requests. Try again later.');
-export const accountLimiter = limiter('account', 15, 20, 'Too many attempts. Try again later.');
-// Generous enough for a busy gate, tight enough to make guessing codes pointless.
-export const gateLimiter = limiter('gate', 15, 400, 'Too many gate requests. Try again shortly.');
-export const uploadLimiter = limiter('upload', 15, 40, 'Too many uploads. Try again later.');
-export const directoryLimiter = limiter('directory', 15, 200, 'Too many searches. Try again later.');
+export const loginLimiter = limiter('login', 15, 60, 'Too many sign-in attempts. Try again later.');
+export const registerLimiter = limiter('register', 60, 40, 'Too many sign-up attempts. Try again later.');
+export const refreshLimiter = limiter('refresh', 15, 600, 'Too many requests. Try again later.');
+export const accountLimiter = limiter('account', 15, 60, 'Too many attempts. Try again later.');
+// Generous enough for busy gates sharing a network, tight enough to make guessing codes pointless.
+export const gateLimiter = limiter('gate', 15, 1000, 'Too many gate requests. Try again shortly.');
+export const uploadLimiter = limiter('upload', 15, 100, 'Too many uploads. Try again later.');
+export const directoryLimiter = limiter('directory', 15, 600, 'Too many searches. Try again later.');
