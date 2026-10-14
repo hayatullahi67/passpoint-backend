@@ -1,45 +1,45 @@
+import { randomBytes } from 'node:crypto';
 import { env, isProduction } from '../src/config/env.js';
 import { prisma } from '../src/lib/prisma.js';
 import { createRegistration } from '../src/modules/auth/auth.service.js';
 import { hashPassword } from '../src/modules/auth/password.js';
 
 /**
- * Development only: one tester who holds every role in every organisation
- * type, all approved, so sign-in returns the full "choose account" list.
- * Safe to run again; it rebuilds the tester from scratch each time.
+ * Two test logins:
+ * - the multi-account tester, who holds every role in every organisation
+ *   type, all approved, so sign-in returns the full "choose account" list;
+ * - the single-account tester, a resident of the demo estate only, so
+ *   sign-in goes straight to one dashboard.
+ * Safe to run again; it rebuilds both from scratch each time.
+ *
+ * The passwords are never written in this file: each run makes new random
+ * ones and prints them once (or uses DEMO_TESTER_PASSWORD if it is set).
  */
+const password = process.env['DEMO_TESTER_PASSWORD'] || `Pp-${randomBytes(6).toString('hex')}-${randomBytes(3).toString('hex')}`;
+
 const TESTER = {
   fullName: 'Demo Tester',
-  email: 'tester@passpoint.com',
+  email: 'tester@passpoint.test',
   phone: '+2348000000001',
-  password: 'PassPoint-Tester-2026',
+  password,
 };
 
-async function main() {
-  if (isProduction) throw new Error('The demo tester must not be created in production.');
-  // Its password is written in this file, so it must never exist on a database others can reach.
-  if (!['localhost', '127.0.0.1'].includes(new URL(env.DATABASE_URL).hostname)) {
-    throw new Error('The demo tester can only be created on the local database (npm run db:local), never on Neon.');
-  }
+const SINGLE = {
+  fullName: 'Ada Resident',
+  email: 'resident@passpoint.test',
+  phone: '+2348000000002',
+  password,
+};
 
-  // Start clean: remove the previous tester and everything they registered.
-  const previous = await prisma.user.findUnique({ where: { email: TESTER.email } });
-  if (previous) {
-    const theirs = { organization: { createdById: previous.id } };
-    await prisma.eventGateLog.deleteMany({ where: theirs });
-    await prisma.invitation.deleteMany({ where: theirs });
-    await prisma.schoolGateLog.deleteMany({ where: theirs });
-    await prisma.pickupPass.deleteMany({ where: theirs });
-    await prisma.attendance.deleteMany({ where: theirs });
-    await prisma.student.deleteMany({ where: theirs });
-    await prisma.gateLog.deleteMany({ where: theirs });
-    await prisma.visitorPass.deleteMany({ where: theirs });
-    await prisma.notice.deleteMany({ where: theirs });
-    await prisma.membership.deleteMany({ where: theirs });
-    await prisma.event.deleteMany({ where: theirs });
-    await prisma.organization.deleteMany({ where: { createdById: previous.id } });
-    await prisma.user.delete({ where: { id: previous.id } });
-  }
+// Earlier versions used these addresses; they are cleared away too.
+const OLD_EMAILS = ['tester@passpoint.com'];
+
+async function main() {
+  if (isProduction) throw new Error('Run the demo testers from your computer, not from the host.');
+
+  // Start clean: remove the previous testers and everything they registered.
+  await prisma.user.deleteMany({ where: { email: SINGLE.email } });
+  for (const email of [TESTER.email, ...OLD_EMAILS]) await removeTester(email);
 
   const user = await prisma.user.create({
     data: {
@@ -51,6 +51,7 @@ async function main() {
     },
   });
 
+  // Generous limits: from Nigeria every step to Neon takes a quarter of a second.
   await prisma.$transaction(async (tx) => {
     // --- Estate: admin, resident, security ---
     const estateAdmin = await createRegistration(tx, user.id, {
@@ -209,13 +210,57 @@ async function main() {
 
     // Approve every registration so each account can be entered.
     await tx.membership.updateMany({ where: { userId: user.id }, data: { status: 'active', reviewedAt: new Date() } });
+  }, { maxWait: 30_000, timeout: 180_000 });
+
+  // The single-account tester: a resident of the demo estate, House 11 on Block B.
+  const estate = await prisma.organization.findFirstOrThrow({ where: { createdById: user.id, type: 'estate' } });
+  const house = await prisma.house.findFirstOrThrow({ where: { organizationId: estate.id, number: 'House 11' } });
+  const single = await prisma.user.create({
+    data: {
+      fullName: SINGLE.fullName,
+      email: SINGLE.email,
+      phone: SINGLE.phone,
+      passwordHash: await hashPassword(SINGLE.password),
+      emailVerifiedAt: new Date(),
+    },
+  });
+  await prisma.membership.create({
+    data: {
+      userId: single.id,
+      organizationId: estate.id,
+      role: 'resident',
+      status: 'active',
+      houseId: house.id,
+      reviewedById: user.id,
+      reviewedAt: new Date(),
+    },
   });
 
   const count = await prisma.membership.count({ where: { userId: user.id } });
-  console.log(`Demo tester ready with ${count} accounts.`);
-  console.log(`  identifier: ${TESTER.email}  (or phone ${TESTER.phone})`);
-  console.log(`  password:   ${TESTER.password}`);
-  console.log(`  POST http://localhost:${env.PORT}/api/auth/login`);
+  console.log('Test logins ready (the password is shown only now; run again for a new one):');
+  console.log(`  One dashboard:   ${SINGLE.email}  (or ${SINGLE.phone})  Estate Resident, Emerald Court Estate`);
+  console.log(`  Many dashboards: ${TESTER.email}  (or ${TESTER.phone})  ${count} accounts`);
+  console.log(`  Password for both: ${password}`);
+}
+
+/** Removes a tester and every organisation (with its contents) they registered. */
+async function removeTester(email: string): Promise<void> {
+  const previous = await prisma.user.findUnique({ where: { email } });
+  if (!previous) return;
+  const theirs = { organization: { createdById: previous.id } };
+  await prisma.eventGateLog.deleteMany({ where: theirs });
+  await prisma.invitation.deleteMany({ where: theirs });
+  await prisma.schoolGateLog.deleteMany({ where: theirs });
+  await prisma.pickupPass.deleteMany({ where: theirs });
+  await prisma.attendance.deleteMany({ where: theirs });
+  await prisma.student.deleteMany({ where: theirs });
+  await prisma.gateLog.deleteMany({ where: theirs });
+  await prisma.visitorPass.deleteMany({ where: theirs });
+  await prisma.notice.deleteMany({ where: theirs });
+  await prisma.membership.deleteMany({ where: theirs });
+  await prisma.event.deleteMany({ where: theirs });
+  await prisma.organization.deleteMany({ where: { createdById: previous.id } });
+  await prisma.user.delete({ where: { id: previous.id } });
 }
 
 main()

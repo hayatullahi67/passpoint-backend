@@ -766,8 +766,8 @@ for residents the `house` and street, for teachers the `class`.
   nothing but read its profile and **choose its own password** first. Every
   other route answers `403 PASSWORD_CHANGE_REQUIRED` until it has.
 - Search boxes treat `%` and `_` as ordinary characters.
-- The demo tester (`npm run seed:demo`) can only be created on the local
-  database, never on Neon: its password is written in the code.
+- The demo testers (`npm run seed:demo`) get a new random password on every
+  run, printed once; no password is written in the code.
 - **Refresh tokens** are random, stored only as hashes, single use, and the
   whole session is revoked if a used one is presented again.
 - Changing the password or sign-in email needs the **current password** again,
