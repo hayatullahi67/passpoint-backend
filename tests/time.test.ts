@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { localDate, startOfLocalDay } from '../src/lib/codes.js';
+import { localDate, startOfLocalDate, startOfLocalDay } from '../src/lib/codes.js';
 
 // The app's time zone is Africa/Lagos (one hour ahead of GMT) unless
 // APP_TIMEZONE says otherwise. These hold whatever clock the server runs on.
@@ -15,5 +15,10 @@ describe('what counts as "today"', () => {
     expect(startOfLocalDay(new Date('2026-10-13T23:30:00Z')).toISOString()).toBe('2026-10-13T23:00:00.000Z');
     expect(startOfLocalDay(new Date('2026-10-13T12:00:00.500Z')).toISOString()).toBe('2026-10-12T23:00:00.000Z');
     expect(startOfLocalDay(new Date('2026-10-13T23:00:00Z')).toISOString()).toBe('2026-10-13T23:00:00.000Z');
+  });
+
+  it('a day written as a date starts at Nigerian midnight', () => {
+    expect(startOfLocalDate('2026-10-14').toISOString()).toBe('2026-10-13T23:00:00.000Z');
+    expect(startOfLocalDate('2027-01-01').toISOString()).toBe('2026-12-31T23:00:00.000Z');
   });
 });

@@ -1,5 +1,5 @@
 import { audit, type RequestContext } from '../../lib/audit.js';
-import { assertWindow, generateCode, localDate, normalizeCode } from '../../lib/codes.js';
+import { assertWindow, generateCode, localDate, normalizeCode, startOfLocalDate } from '../../lib/codes.js';
 import { AppError, badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { notifyMembers, notifyUsers } from '../../lib/notify.js';
 import { isUniqueViolation, prisma } from '../../lib/prisma.js';
@@ -884,7 +884,7 @@ export async function listGateLogs(scope: MembershipScope, query: ListLogsQuery)
   if (query.action) filters.push({ action: query.action });
   if (query.result) filters.push({ result: query.result });
   if (query.date) {
-    const start = new Date(`${query.date}T00:00:00`);
+    const start = startOfLocalDate(query.date);
     filters.push({ createdAt: { gte: start, lt: new Date(start.getTime() + 24 * 60 * 60 * 1000) } });
   }
   if (query.search) {

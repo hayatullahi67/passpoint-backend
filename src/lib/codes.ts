@@ -69,3 +69,9 @@ export function startOfLocalDay(at: Date = new Date()): Date {
   const sinceMidnight = (Number(parts['hour']) * 3600 + Number(parts['minute']) * 60 + Number(parts['second'])) * 1000;
   return new Date(Math.floor(at.getTime() / 1000) * 1000 - sinceMidnight);
 }
+
+/** The moment a day written as YYYY-MM-DD began in the app's time zone. */
+export function startOfLocalDate(date: string): Date {
+  // Noon UTC on that date always falls inside the same local day (for zones within 12 hours of GMT).
+  return startOfLocalDay(new Date(`${date}T12:00:00Z`));
+}
