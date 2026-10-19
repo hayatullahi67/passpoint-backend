@@ -111,7 +111,7 @@ describe('visitor codes', () => {
       createdBy: { fullName: 'Resident emerald', role: 'resident', roleLabel: 'Resident' },
       admittedBy: null,
     });
-    expect(res.body.pass.code).toMatch(/^[A-HJ-KM-NP-Z2-9]{6}$/);
+    expect(res.body.pass.code).toMatch(/^[1-9][0-9]{6}$/);
     // The QR carries the code plus a signature; the short code alone is for typing.
     expect(res.body.pass.qrData).toMatch(new RegExp(`^PP1\\.v\\.${estate.organizationId}\\.${res.body.pass.code}\\.[\\w-]{22}$`));
     expect(new Date(res.body.pass.validFrom).toISOString()).toBe(window.validFrom);

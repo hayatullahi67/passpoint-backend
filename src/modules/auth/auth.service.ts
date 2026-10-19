@@ -928,7 +928,7 @@ export async function verifyEmail(auth: AuthContext, code: string, context: Requ
 // Forgot password
 // ---------------------------------------------------------------------------
 
-const RESET_REQUESTED = { message: 'If that email has a PassPoint account, we have sent it a code to reset the password.' };
+const RESET_REQUESTED = { message: 'If that email has a Hentory account, we have sent it a code to reset the password.' };
 
 /**
  * Step one: ask for a reset code. The answer is the same whether or not the

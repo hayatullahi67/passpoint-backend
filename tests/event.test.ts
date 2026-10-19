@@ -188,7 +188,7 @@ describe('invitations', () => {
       checkedInAt: null,
       event: { id: org.weddingId, title: 'Ola & Chioma Wedding' },
     });
-    expect(res.body.invitation.code).toMatch(/^[A-HJ-KM-NP-Z2-9]{6}$/);
+    expect(res.body.invitation.code).toMatch(/^[1-9][0-9]{6}$/);
 
     const simple = await post(`/api/event/events/${org.weddingId}/invitations`, org.organizer, { guestName: 'Sarah Jenkins' });
     expect(simple.body.invitation).toMatchObject({ phone: null, email: null, guestsAllowed: 0, category: 'regular', tableAssignment: null });

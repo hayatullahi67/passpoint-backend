@@ -249,7 +249,7 @@ describe('registration and approval notifications', () => {
     expect(mine[0]).toMatchObject({
       type: 'membership.approved',
       title: 'Your registration was approved',
-      body: 'You can now use PassPoint as Estate Security at Emerald Court.',
+      body: 'You can now use Hentory as Estate Security at Emerald Court.',
     });
     expect(pushedTo('membership.approved')).toEqual(['fcm-device-token-of-officer-mike']);
 

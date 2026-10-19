@@ -8,7 +8,7 @@ async function main() {
   await prisma.$queryRaw`SELECT 1`;
 
   const server = createApp().listen(env.PORT, () => {
-    logger.info(`PassPoint API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+    logger.info(`Hentory API listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
   });
 
   const shutdown = (signal: string) => {

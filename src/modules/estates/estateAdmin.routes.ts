@@ -290,7 +290,7 @@ estateAdminRouter.post('/users', async (req, res) => {
   if (await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } })) {
     throw conflict(
       'EMAIL_IN_USE',
-      'This email already has a PassPoint account. Ask them to sign in and register for your estate.',
+      'This email already has a Hentory account. Ask them to sign in and register for your estate.',
     );
   }
   if (input.phone && (await prisma.user.findUnique({ where: { phone: input.phone }, select: { id: true } }))) {

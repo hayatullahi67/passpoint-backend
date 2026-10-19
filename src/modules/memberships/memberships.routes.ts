@@ -116,7 +116,7 @@ membershipsRouter.patch('/organization/:membershipId', requireRole(...ORGANIZATI
       title: status === 'active' ? 'Your registration was approved' : `Your registration was ${status}`,
       body:
         status === 'active'
-          ? `You can now use PassPoint as ${roleLabel} at ${reviewed.organization.name}.`
+          ? `You can now use Hentory as ${roleLabel} at ${reviewed.organization.name}.`
           : `Your registration as ${roleLabel} at ${reviewed.organization.name} was ${status}.`,
       organizationId: scope.organizationId,
       data: { membershipId },

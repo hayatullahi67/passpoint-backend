@@ -220,8 +220,8 @@ adminRouter.patch('/organizations/:organizationId/status', async (req, res) => {
     title: status === 'active' ? `${organization.name} is now active` : `${organization.name} was ${status}`,
     body:
       status === 'active'
-        ? 'PassPoint activated your organisation. You can now sign in and set it up.'
-        : `PassPoint marked your organisation as ${status}. Contact support if you have questions.`,
+        ? 'Hentory activated your organisation. You can now sign in and set it up.'
+        : `Hentory marked your organisation as ${status}. Contact support if you have questions.`,
     organizationId,
   });
   void audit('organization.status_changed', requestContext(req), {
@@ -501,7 +501,7 @@ adminRouter.get('/audit-logs/export', async (req, res) => {
   void audit('audit.exported', requestContext(req), { userId: authOf(req).userId, metadata: { rows: logs.length } });
   res
     .set('Content-Type', 'text/csv; charset=utf-8')
-    .set('Content-Disposition', `attachment; filename="passpoint-audit-${new Date().toISOString().slice(0, 10)}.csv"`)
+    .set('Content-Disposition', `attachment; filename="hentory-audit-${new Date().toISOString().slice(0, 10)}.csv"`)
     .send(rows.join('\r\n'));
 });
 

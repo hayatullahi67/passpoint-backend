@@ -328,7 +328,7 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
   return {
     verdict,
     canAdmit: verdict === 'valid',
-    message: scan.rejected ? 'This QR code is not a genuine PassPoint code for this gate.' : VERDICT_MESSAGE[verdict],
+    message: scan.rejected ? 'This QR code is not a genuine Hentory code for this gate.' : VERDICT_MESSAGE[verdict],
     pass: pass ? passView(pass, now) : null,
   };
 }

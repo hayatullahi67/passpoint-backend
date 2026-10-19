@@ -3,18 +3,26 @@ import { env } from '../config/env.js';
 import { badRequest } from './errors.js';
 import { getSettings } from './settings.js';
 
-// Letters and digits that cannot be mistaken for each other when read aloud
-// or typed at a gate (no 0/O, 1/I/L).
-const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+/** How many digits every pass, card and invitation code has. */
+export const CODE_LENGTH = 7;
 
-/** A random code for a pass or a student card. */
-export function generateCode(length = 6): string {
-  let code = '';
-  for (let i = 0; i < length; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+/**
+ * A random code for a pass, a student card or an invitation: digits only,
+ * so it is easy to read out and quick to type on a phone's number pad.
+ * The first digit is never 0, so the code keeps its length if someone
+ * stores it as a number (e.g. in a spreadsheet).
+ */
+export function generateCode(length = CODE_LENGTH): string {
+  let code = String(1 + randomInt(9));
+  for (let i = 1; i < length; i++) code += String(randomInt(10));
   return code;
 }
 
-/** Accepts a code however it was typed: lower case, spaces or dashes. */
+/**
+ * Accepts a code however it was typed: spaces, dashes or lower case.
+ * Letters are still allowed, so codes made before codes became digits-only
+ * keep working.
+ */
 export function normalizeCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
 }

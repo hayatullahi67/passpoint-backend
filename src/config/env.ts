@@ -22,7 +22,7 @@ const envSchema = z.object({
 
   // "console" prints emails instead of sending them; "smtp" and "emailjs" send for real.
   MAIL_MODE: z.enum(['console', 'smtp', 'emailjs']).default('console'),
-  MAIL_FROM: z.string().min(3).default('PassPoint <no-reply@passpoint.local>'),
+  MAIL_FROM: z.string().min(3).default('Hentory <no-reply@hentory.local>'),
   SMTP_HOST: z.string().default(''),
   SMTP_PORT: z.coerce.number().int().min(1).max(65535).default(587),
   SMTP_USER: z.string().default(''),

@@ -279,7 +279,7 @@ describe('audit log', () => {
     const csv = await get('/api/admin/audit-logs/export?action=login.');
     expect(csv.status).toBe(200);
     expect(csv.headers['content-type']).toContain('text/csv');
-    expect(csv.headers['content-disposition']).toMatch(/^attachment; filename="passpoint-audit-\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(csv.headers['content-disposition']).toMatch(/^attachment; filename="hentory-audit-\d{4}-\d{2}-\d{2}\.csv"$/);
     const lines = csv.text.split('\r\n');
     expect(lines[0]).toBe('"id","time","action","user","email","ip","details"');
     expect(lines).toHaveLength(4);

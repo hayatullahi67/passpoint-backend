@@ -131,7 +131,7 @@ describe('signed QR codes', () => {
         verdict: 'invalid',
         canAdmit: false,
         pass: null,
-        message: 'This QR code is not a genuine PassPoint code for this gate.',
+        message: 'This QR code is not a genuine Hentory code for this gate.',
       });
     }
 
@@ -224,7 +224,7 @@ describe('email verification', () => {
 
     const mail = mailsTo('sarah@estate.test');
     expect(mail).toHaveLength(1);
-    expect(mail[0]!.subject).toMatch(/^\d{6} is your PassPoint verification code$/);
+    expect(mail[0]!.subject).toMatch(/^\d{6} is your Hentory verification code$/);
     expect(mail[0]!.text).toContain('Hello Sarah,');
     const code = codeFor('sarah@estate.test');
     // Only a keyed hash of the code is stored.
@@ -354,7 +354,7 @@ describe('forgot password', () => {
     expect(known.status).toBe(200);
     expect(unknown.status).toBe(200);
     expect(known.body).toEqual(unknown.body);
-    expect(known.body.message).toBe('If that email has a PassPoint account, we have sent it a code to reset the password.');
+    expect(known.body.message).toBe('If that email has a Hentory account, we have sent it a code to reset the password.');
 
     expect(mailsTo('sarah@estate.test')).toHaveLength(1);
     expect(mailsTo('sarah@estate.test')[0]!.subject).toMatch(/password reset code$/);
@@ -404,7 +404,7 @@ describe('forgot password', () => {
     expect((await reset({ email: 'sarah@estate.test', code, newPassword: 'yet another passphrase' })).status).toBe(400);
 
     await settle();
-    expect(mailsTo('sarah@estate.test').map((mail) => mail.subject).at(-1)).toBe('Your PassPoint password was changed');
+    expect(mailsTo('sarah@estate.test').map((mail) => mail.subject).at(-1)).toBe('Your Hentory password was changed');
   });
 
   it('refuses a code that has expired', async () => {
@@ -456,7 +456,7 @@ describe('changing the sign-in email with confirmation', () => {
     // The old address is told, in case it was not the owner.
     const notice = mailsTo('sarah@estate.test');
     expect(notice).toHaveLength(1);
-    expect(notice[0]!.subject).toBe('Your PassPoint sign-in email was changed');
+    expect(notice[0]!.subject).toBe('Your Hentory sign-in email was changed');
     expect(notice[0]!.text).toContain('new@estate.test');
   });
 });

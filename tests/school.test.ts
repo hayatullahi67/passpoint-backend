@@ -133,7 +133,7 @@ describe('students', () => {
       parent: { membershipId: school.parentMembershipId, fullName: 'Parent apex', phone: '+2348031112222' },
       today: { status: 'not_marked', onCampus: false },
     });
-    expect(res.body.student.code).toMatch(/^[A-HJ-KM-NP-Z2-9]{8}$/);
+    expect(res.body.student.code).toMatch(/^[1-9][0-9]{6}$/);
     const studentId: number = res.body.student.id;
 
     // Not approved yet: the teacher does not see the child and no pickup pass can be made.
@@ -339,7 +339,7 @@ describe('pickup passes', () => {
       notes: 'He will come in a blue Camry.',
       releasedBy: null,
     });
-    expect(created.body.pickupPass.code).toMatch(/^[A-HJ-KM-NP-Z2-9]{6}$/);
+    expect(created.body.pickupPass.code).toMatch(/^[1-9][0-9]{6}$/);
     const passId: number = created.body.pickupPass.id;
 
     // Parent sees their own; admin and security the school's; a teacher none; another school nothing.

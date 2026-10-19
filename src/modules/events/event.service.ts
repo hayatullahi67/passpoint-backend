@@ -249,7 +249,7 @@ export async function createInvitation(auth: AuthContext, scope: MembershipScope
           data: {
             organizationId: scope.organizationId,
             eventId: event.id,
-            code: generateCode(6),
+            code: generateCode(),
             guestName: input.guestName,
             phone: input.phone ?? null,
             email: input.email ?? null,
@@ -466,7 +466,7 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
   return {
     verdict,
     canCheckIn: verdict === 'valid',
-    message: scan.rejected ? 'This QR code is not a genuine PassPoint code for this gate.' : DOOR_MESSAGE[verdict],
+    message: scan.rejected ? 'This QR code is not a genuine Hentory code for this gate.' : DOOR_MESSAGE[verdict],
     event: eventView(event),
     invitation: invitation ? invitationView(invitation) : null,
   };

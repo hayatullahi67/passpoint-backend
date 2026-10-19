@@ -57,7 +57,7 @@ const COMMON_PASSWORDS = new Set([
   'superman', 'starwars', 'trustno1', 'welcome1', 'welcome123', 'letmein1', 'letmein123', 'admin123',
   'admin1234', 'administrator', 'changeme', 'changeme1', 'computer', 'internet', 'whatever', 'michelle',
   'jennifer', 'liverpool', 'chelsea1', 'arsenal1', 'manchester', 'nigeria1', 'nigeria123', 'blessing',
-  'godisgood', 'jesus123', 'passpoint', 'passpoint1', 'passpoint123', 'test1234', 'testtest', 'secret123',
+  'godisgood', 'jesus123', 'passpoint', 'passpoint1', 'passpoint123', 'hentory', 'hentory1', 'hentory123', 'test1234', 'testtest', 'secret123',
 ]);
 
 /**

@@ -106,22 +106,22 @@ const expiry = `This code expires in ${CODE_TTL_MINUTES} minutes and can be used
 export function sendVerificationEmail(to: string, fullName: string, code: string): Promise<void> {
   return sendMail({
     to,
-    subject: `${code} is your PassPoint verification code`,
+    subject: `${code} is your Hentory verification code`,
     heading: 'Confirm your email address',
     greeting: hello(fullName),
-    intro: 'Welcome to PassPoint. Enter this code in the app to confirm your email address and finish setting up your account.',
+    intro: 'Welcome to Hentory. Enter this code in the app to confirm your email address and finish setting up your account.',
     code,
-    note: `${expiry}\n\nIf you did not create a PassPoint account, you can ignore this email.`,
+    note: `${expiry}\n\nIf you did not create a Hentory account, you can ignore this email.`,
   });
 }
 
 export function sendPasswordResetEmail(to: string, fullName: string, code: string): Promise<void> {
   return sendMail({
     to,
-    subject: `${code} is your PassPoint password reset code`,
+    subject: `${code} is your Hentory password reset code`,
     heading: 'Reset your password',
     greeting: hello(fullName),
-    intro: 'We received a request to reset your PassPoint password. Enter this code in the app to choose a new one.',
+    intro: 'We received a request to reset your Hentory password. Enter this code in the app to choose a new one.',
     code,
     note: `${expiry} Your password stays the same until you use it.\n\nIf you did not ask for this, you can ignore this email.`,
   });
@@ -130,10 +130,10 @@ export function sendPasswordResetEmail(to: string, fullName: string, code: strin
 export function sendEmailChangeCode(to: string, fullName: string, code: string): Promise<void> {
   return sendMail({
     to,
-    subject: `${code} confirms your new PassPoint email`,
+    subject: `${code} confirms your new Hentory email`,
     heading: 'Confirm your new email address',
     greeting: hello(fullName),
-    intro: 'Enter this code in the app to make this address your new PassPoint sign-in email.',
+    intro: 'Enter this code in the app to make this address your new Hentory sign-in email.',
     code,
     note: `${expiry}\n\nIf you did not ask to change your email, you can ignore this message and nothing will change.`,
   });
@@ -142,21 +142,21 @@ export function sendEmailChangeCode(to: string, fullName: string, code: string):
 export function sendEmailChangedNotice(to: string, fullName: string, newEmail: string): Promise<void> {
   return sendMail({
     to,
-    subject: 'Your PassPoint sign-in email was changed',
+    subject: 'Your Hentory sign-in email was changed',
     heading: 'Your sign-in email was changed',
     greeting: hello(fullName),
-    intro: `The sign-in email for your PassPoint account was changed to ${newEmail}.\n\nYou will no longer be able to sign in with this address.`,
-    note: 'If this was not you, contact PassPoint support straight away.',
+    intro: `The sign-in email for your Hentory account was changed to ${newEmail}.\n\nYou will no longer be able to sign in with this address.`,
+    note: 'If this was not you, contact Hentory support straight away.',
   });
 }
 
 export function sendPasswordChangedNotice(to: string, fullName: string): Promise<void> {
   return sendMail({
     to,
-    subject: 'Your PassPoint password was changed',
+    subject: 'Your Hentory password was changed',
     heading: 'Your password was changed',
     greeting: hello(fullName),
-    intro: 'The password for your PassPoint account was just changed. You have been signed out on your other devices.',
-    note: 'If this was not you, use "Forgot password" in the app to reset it, then contact PassPoint support.',
+    intro: 'The password for your Hentory account was just changed. You have been signed out on your other devices.',
+    note: 'If this was not you, use "Forgot password" in the app to reset it, then contact Hentory support.',
   });
 }

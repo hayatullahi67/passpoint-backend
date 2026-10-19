@@ -42,7 +42,7 @@ const paragraphs = (text: string, style: string) =>
 
 /** The plain-text version, for mail apps that do not show HTML. */
 export function toText(mail: Mail): string {
-  return [mail.greeting, mail.intro, mail.code, mail.note, 'PassPoint\nSecure access for estates, schools and events']
+  return [mail.greeting, mail.intro, mail.code, mail.note, 'Hentory\nSecure access for estates, schools and events']
     .filter((part): part is string => Boolean(part))
     .join('\n\n');
 }
@@ -107,7 +107,7 @@ export function toHtmlBody(mail: Mail): string {
           <td bgcolor="${INK}" style="background:${INK};border-radius:16px 16px 0 0;padding:26px 36px">
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
-                <td style="${FONT};font-size:23px;line-height:28px;font-weight:800;letter-spacing:0.2px;color:#FFFFFF">Pass<span style="color:${BRAND_RED}">Point</span></td>
+                <td style="${FONT};font-size:23px;line-height:28px;font-weight:800;letter-spacing:0.2px;color:#FFFFFF">Hen<span style="color:${BRAND_RED}">tory</span></td>
                 <td align="right" style="${FONT};font-size:11px;line-height:16px;font-weight:600;letter-spacing:1.4px;color:#9CA3AF;text-transform:uppercase">Secure access</td>
               </tr>
             </table>
@@ -132,7 +132,7 @@ export function toHtmlBody(mail: Mail): string {
             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
               <tr>
                 <td bgcolor="#F7F8FA" style="background:#F7F8FA;border-left:3px solid ${INK};border-radius:0 10px 10px 0;padding:14px 18px;${FONT};font-size:13px;line-height:20px;color:#3B3F47">
-                  <strong style="color:${INK}">Keep your account safe.</strong> PassPoint will never ask you for your password or a code by phone, chat or email. Do not share them with anyone.
+                  <strong style="color:${INK}">Keep your account safe.</strong> Hentory will never ask you for your password or a code by phone, chat or email. Do not share them with anyone.
                 </td>
               </tr>
             </table>
@@ -141,9 +141,9 @@ export function toHtmlBody(mail: Mail): string {
 
         <tr>
           <td bgcolor="#FAFBFC" style="background:#FAFBFC;border:1px solid ${LINE};border-radius:0 0 16px 16px;padding:22px 36px">
-            <p style="${FONT};font-size:13px;line-height:20px;font-weight:700;color:${INK};margin:0 0 4px">PassPoint</p>
+            <p style="${FONT};font-size:13px;line-height:20px;font-weight:700;color:${INK};margin:0 0 4px">Hentory</p>
             <p style="${FONT};font-size:12px;line-height:19px;color:${MUTED};margin:0 0 10px">Secure access for estates, schools and events.</p>
-            <p style="${FONT};font-size:11px;line-height:18px;color:#9CA3AF;margin:0">This is an automated message, so replies are not read. You received it because this address was used on PassPoint.<br>&copy; ${new Date().getFullYear()} PassPoint. All rights reserved.</p>
+            <p style="${FONT};font-size:11px;line-height:18px;color:#9CA3AF;margin:0">This is an automated message, so replies are not read. You received it because this address was used on Hentory.<br>&copy; ${new Date().getFullYear()} Hentory. All rights reserved.</p>
           </td>
         </tr>
 

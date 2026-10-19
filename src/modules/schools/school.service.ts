@@ -13,8 +13,24 @@ export const PAGE_SIZE = 20;
 const MAX_CHILDREN_PER_PARENT = 20;
 /** Unused pickup passes one parent may hold at a time. */
 const MAX_OPEN_PICKUP_PASSES = 50;
-const STUDENT_CODE_LENGTH = 8;
-const PICKUP_CODE_LENGTH = 6;
+
+/**
+ * A new code for a student card or a pickup pass. Both are typed at the same
+ * gate and have the same number of digits, so the code must not belong to
+ * either one already, or the gate could not tell them apart.
+ */
+async function newSchoolCode(organizationId: number): Promise<string> {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = generateCode();
+    const where = { organizationId_code: { organizationId, code } };
+    const [student, pass] = await Promise.all([
+      prisma.student.findUnique({ where, select: { id: true } }),
+      prisma.pickupPass.findUnique({ where, select: { id: true } }),
+    ]);
+    if (!student && !pass) return code;
+  }
+  return generateCode();
+}
 
 type ReleaseMode = 'authorized_pickup' | 'self_release' | 'school_bus';
 type AttendanceStatus = 'present' | 'late' | 'absent';
@@ -178,7 +194,7 @@ export async function enrolStudent(auth: AuthContext, scope: MembershipScope, in
       const student = await prisma.student.create({
         data: {
           organizationId,
-          code: generateCode(STUDENT_CODE_LENGTH),
+          code: await newSchoolCode(organizationId),
           fullName: input.fullName,
           classId,
           parentMembershipId,
@@ -460,7 +476,7 @@ export async function createPickupPass(auth: AuthContext, scope: MembershipScope
       const pass = await prisma.pickupPass.create({
         data: {
           organizationId,
-          code: generateCode(PICKUP_CODE_LENGTH),
+          code: await newSchoolCode(organizationId),
           studentId: student.id,
           parentMembershipId: scope.membershipId,
           createdById: auth.userId,
@@ -658,7 +674,7 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
     return {
       kind: 'unknown' as const,
       verdict: 'invalid',
-      message: scan.rejected ? 'This QR code is not a genuine PassPoint code for this gate.' : GATE_MESSAGE['invalid'],
+      message: scan.rejected ? 'This QR code is not a genuine Hentory code for this gate.' : GATE_MESSAGE['invalid'],
       canCheckIn: false,
       canRelease: false,
       student: null,
