@@ -86,6 +86,12 @@ estateRouter.post('/passes/:passId/revoke', canIssueCodes, async (req, res) => {
   res.json(await estate.revokePass(authOf(req), scopeOf(req), passId, requestContext(req)));
 });
 
+/** POST /api/estate/passes/:passId/exit-code : a new exit code for a visitor who is inside. */
+estateRouter.post('/passes/:passId/exit-code', canIssueCodes, async (req, res) => {
+  const passId = idParam(req.params['passId'], 'pass');
+  res.json(await estate.createExitCode(authOf(req), scopeOf(req), passId, requestContext(req)));
+});
+
 // ---------------------------------------------------------------------------
 // Gate
 // ---------------------------------------------------------------------------
@@ -117,10 +123,30 @@ estateRouter.post('/gate/passes/:passId/deny', gateLimiter, gateStaff, async (re
   res.json(await estate.denyVisitor(authOf(req), scopeOf(req), passId, reason));
 });
 
-/** POST /api/estate/gate/passes/:passId/checkout : the visitor leaves. */
+const letOutSchema = z.strictObject({
+  code: z.string('Enter or scan the exit code.').trim().min(1, 'Enter or scan the exit code.').max(200),
+});
+
+/** POST /api/estate/gate/passes/:passId/let-out : the visitor leaves with the exit code they showed. */
+estateRouter.post('/gate/passes/:passId/let-out', gateLimiter, gateStaff, async (req, res) => {
+  const passId = idParam(req.params['passId'], 'pass');
+  const { code } = parse(letOutSchema, req.body);
+  res.json(await estate.letOutVisitor(authOf(req), scopeOf(req), passId, code, requestContext(req)));
+});
+
+const checkOutSchema = z.strictObject({
+  reason: z
+    .string('Say why the visitor is leaving without an exit code.')
+    .trim()
+    .min(3, 'Say why the visitor is leaving without an exit code.')
+    .max(100),
+});
+
+/** POST /api/estate/gate/passes/:passId/checkout : the visitor leaves without an exit code; a reason is required. */
 estateRouter.post('/gate/passes/:passId/checkout', gateLimiter, gateOrAdmin, async (req, res) => {
   const passId = idParam(req.params['passId'], 'pass');
-  res.json(await estate.checkOutVisitor(authOf(req), scopeOf(req), passId, requestContext(req)));
+  const { reason } = parse(checkOutSchema, req.body);
+  res.json(await estate.checkOutVisitor(authOf(req), scopeOf(req), passId, reason, requestContext(req)));
 });
 
 // ---------------------------------------------------------------------------

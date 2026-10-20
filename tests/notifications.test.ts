@@ -159,7 +159,7 @@ describe('estate notifications', () => {
 
     await post(`/api/estate/gate/passes/${pass.id}/deny`, e.security.token, { reason: 'No ID card' });
     await post(`/api/estate/gate/passes/${pass.id}/admit`, e.security.token);
-    await post(`/api/estate/gate/passes/${pass.id}/checkout`, e.security.token);
+    await post(`/api/estate/gate/passes/${pass.id}/checkout`, e.security.token, { reason: 'Resident not answering' });
     await settle();
 
     const list = await inbox(e.ola.token);

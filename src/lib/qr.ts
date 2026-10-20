@@ -5,9 +5,9 @@ import { normalizeCode } from './codes.js';
 /**
  * What kind of thing a QR code stands for:
  * v = estate visitor code, s = student card, p = school pickup pass,
- * i = event invitation.
+ * i = event invitation, x = estate exit code.
  */
-export type QrKind = 'v' | 's' | 'p' | 'i';
+export type QrKind = 'v' | 's' | 'p' | 'i' | 'x';
 
 const PREFIX = 'PP1';
 

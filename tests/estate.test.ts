@@ -263,12 +263,12 @@ describe('the gate', () => {
     expect(again.body.error).toMatchObject({ code: 'PASS_NOT_VALID', details: { verdict: 'already_used' } });
     expect((await post('/api/estate/gate/lookup', estate.security, { code: pass.code })).body.verdict).toBe('already_used');
 
-    const out = await post(`/api/estate/gate/passes/${pass.id}/checkout`, estate.security);
+    const out = await post(`/api/estate/gate/passes/${pass.id}/checkout`, estate.security, { reason: 'Resident not answering' });
     expect(out.status).toBe(200);
     expect(out.body.pass.status).toBe('checked_out');
     expect(out.body.pass.checkedOutAt).not.toBeNull();
 
-    const outAgain = await post(`/api/estate/gate/passes/${pass.id}/checkout`, estate.security);
+    const outAgain = await post(`/api/estate/gate/passes/${pass.id}/checkout`, estate.security, { reason: 'Resident not answering' });
     expect(outAgain.status).toBe(409);
     expect(outAgain.body.error.code).toBe('VISITOR_NOT_INSIDE');
   });
@@ -323,9 +323,9 @@ describe('the gate', () => {
     const mine = await issue(estate.resident);
 
     const lookup = await post('/api/estate/gate/lookup', estate.security, { code: theirs.code });
-    expect(lookup.body).toEqual({ verdict: 'invalid', canAdmit: false, message: 'This code was not found.', pass: null });
+    expect(lookup.body).toEqual({ kind: 'entry', verdict: 'invalid', canAdmit: false, canLetOut: false, message: 'This code was not found.', pass: null });
     expect((await post(`/api/estate/gate/passes/${theirs.id}/admit`, estate.security)).status).toBe(404);
-    expect((await post(`/api/estate/gate/passes/${theirs.id}/checkout`, estate.security)).status).toBe(404);
+    expect((await post(`/api/estate/gate/passes/${theirs.id}/checkout`, estate.security, { reason: 'Resident not answering' })).status).toBe(404);
     expect((await post(`/api/estate/gate/passes/${theirs.id}/deny`, estate.security)).status).toBe(404);
     expect((await get(`/api/estate/passes/${theirs.id}`, other.resident)).body.pass.status).toBe('active');
 
@@ -358,7 +358,7 @@ describe('gate log', () => {
 
     await post(`/api/estate/gate/passes/${guest.id}/admit`, estate.security);
     await post(`/api/estate/gate/passes/${contractor.id}/admit`, estate.security);
-    await post(`/api/estate/gate/passes/${guest.id}/checkout`, estate.security);
+    await post(`/api/estate/gate/passes/${guest.id}/checkout`, estate.security, { reason: 'Resident not answering' });
     await post('/api/estate/gate/lookup', estate.security, { code: 'NOPE99' });
     await post('/api/estate/gate/lookup', estate.security, { code: guest.code }); // already used
 
@@ -369,7 +369,7 @@ describe('gate log', () => {
     expect(all.body.logs.map((l: { action: string; result: string; reason: string | null }) => [l.action, l.result, l.reason])).toEqual([
       ['entry', 'denied', 'already_used'],
       ['entry', 'denied', 'invalid'],
-      ['exit', 'success', null],
+      ['exit', 'success', 'no exit code: Resident not answering'],
       ['entry', 'success', null],
       ['entry', 'success', null],
     ]);
@@ -654,5 +654,155 @@ describe('access rules', () => {
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('HOUSE_IN_USE');
     expect((await request(app).delete(`/api/estate-admin/streets/${estate.streetId}`).set(bearer(estate.admin))).status).toBe(409);
+  });
+});
+
+describe('exit codes', () => {
+  async function inside(visitorName = 'Alice Smith') {
+    const pass = await issue(estate.resident, { visitorName });
+    expect((await post(`/api/estate/gate/passes/${pass.id}/admit`, estate.security)).status).toBe(200);
+    return pass;
+  }
+
+  async function exitCodeFor(passId: number, token = estate.resident) {
+    const res = await post(`/api/estate/passes/${passId}/exit-code`, token);
+    expect(res.status).toBe(200);
+    return res.body.pass as { exitCode: string; exitQrData: string; exitCodeValidTo: string; status: string };
+  }
+
+  it('lets a visitor leave with the exit code the resident made, once', async () => {
+    const pass = await inside();
+    const made = await exitCodeFor(pass.id);
+    expect(made.status).toBe('checked_in');
+    expect(made.exitCode).toMatch(/^[1-9][0-9]{6}$/);
+    expect(made.exitCode).not.toBe(pass.code);
+    expect(made.exitQrData).toMatch(/^PP1\.x\./);
+    const minutesLeft = (new Date(made.exitCodeValidTo).getTime() - Date.now()) / 60_000;
+    expect(minutesLeft).toBeGreaterThan(115);
+    expect(minutesLeft).toBeLessThanOrEqual(120);
+
+    // The resident sees it again later; the officer never does.
+    expect((await get(`/api/estate/passes/${pass.id}`, estate.resident)).body.pass.exitCode).toBe(made.exitCode);
+    expect((await get(`/api/estate/passes/${pass.id}`, estate.security)).body.pass.exitCode).toBeNull();
+
+    // The entry code no longer opens anything, and says what to do.
+    const entryAgain = await post('/api/estate/gate/lookup', estate.security, { code: pass.code });
+    expect(entryAgain.body).toMatchObject({
+      kind: 'entry',
+      verdict: 'already_used',
+      canAdmit: false,
+      canLetOut: false,
+      message: 'This visitor is already inside. To leave, they need an exit code from the resident.',
+    });
+
+    const lookup = await post('/api/estate/gate/lookup', estate.security, { code: made.exitCode });
+    expect(lookup.body).toMatchObject({
+      kind: 'exit',
+      verdict: 'valid',
+      canAdmit: false,
+      canLetOut: true,
+      message: 'This exit code is valid. The visitor may leave.',
+      pass: { id: pass.id, visitorName: 'Alice Smith', status: 'checked_in', exitCode: null },
+    });
+
+    const out = await post(`/api/estate/gate/passes/${pass.id}/let-out`, estate.security, { code: made.exitCode });
+    expect(out.status).toBe(200);
+    expect(out.body.message).toBe('Alice Smith has left the estate.');
+    expect(out.body.pass.status).toBe('checked_out');
+    expect(out.body.pass.checkedOutAt).not.toBeNull();
+
+    // Used up.
+    const again = await post(`/api/estate/gate/passes/${pass.id}/let-out`, estate.security, { code: made.exitCode });
+    expect(again.status).toBe(409);
+    expect(again.body.error).toMatchObject({ code: 'EXIT_CODE_NOT_VALID', details: { verdict: 'already_left' } });
+    expect((await post('/api/estate/gate/lookup', estate.security, { code: made.exitCode })).body).toMatchObject({
+      kind: 'exit',
+      verdict: 'already_left',
+      canLetOut: false,
+    });
+
+    const logs = (await get('/api/estate/logs?action=exit', estate.admin)).body.logs;
+    expect(logs.map((log: { result: string; reason: string }) => [log.result, log.reason])).toEqual([
+      ['denied', 'already_left'],
+      ['denied', 'already_left'],
+      ['success', 'exit code'],
+    ]);
+
+    const told = await prisma.notification.findFirst({ where: { type: 'visitor.left' } });
+    expect(told?.body).toBe('Alice Smith left through the gate with the exit code you made.');
+  });
+
+  it('accepts the scanned exit QR as well as the typed code', async () => {
+    const pass = await inside();
+    const made = await exitCodeFor(pass.id);
+    const lookup = await post('/api/estate/gate/lookup', estate.security, { code: made.exitQrData });
+    expect(lookup.body).toMatchObject({ kind: 'exit', verdict: 'valid', canLetOut: true });
+    const out = await post(`/api/estate/gate/passes/${pass.id}/let-out`, estate.security, { code: made.exitQrData });
+    expect(out.status).toBe(200);
+
+    // An entry QR is not an exit code.
+    const other = await inside('Bola');
+    await exitCodeFor(other.id);
+    const entryQr = (await get(`/api/estate/passes/${other.id}`, estate.resident)).body.pass.qrData;
+    const wrong = await post(`/api/estate/gate/passes/${other.id}/let-out`, estate.security, { code: entryQr });
+    expect(wrong.status).toBe(409);
+  });
+
+  it('stops an exit code after two hours, and when the resident makes a new one', async () => {
+    const pass = await inside();
+    const first = await exitCodeFor(pass.id);
+    const second = await exitCodeFor(pass.id);
+    expect(second.exitCode).not.toBe(first.exitCode);
+
+    // The replaced code is unknown at the gate and cannot let anyone out.
+    expect((await post('/api/estate/gate/lookup', estate.security, { code: first.exitCode })).body.verdict).toBe('invalid');
+    const old = await post(`/api/estate/gate/passes/${pass.id}/let-out`, estate.security, { code: first.exitCode });
+    expect(old.status).toBe(409);
+    expect(old.body.error.details.verdict).toBe('expired');
+
+    await prisma.visitorPass.update({ where: { id: pass.id }, data: { exitCodeValidTo: new Date(Date.now() - 1000) } });
+    const late = await post('/api/estate/gate/lookup', estate.security, { code: second.exitCode });
+    expect(late.body).toMatchObject({
+      kind: 'exit',
+      verdict: 'expired',
+      canLetOut: false,
+      message: 'This exit code has expired. Ask the resident for a new one.',
+    });
+    const forced = await post(`/api/estate/gate/passes/${pass.id}/let-out`, estate.security, { code: second.exitCode });
+    expect(forced.status).toBe(409);
+    expect((await get(`/api/estate/passes/${pass.id}`, estate.resident)).body.pass.status).toBe('checked_in');
+  });
+
+  it('only makes exit codes for a visitor who is inside, for the people allowed to', async () => {
+    const waiting = await issue(estate.resident);
+    const notYet = await post(`/api/estate/passes/${waiting.id}/exit-code`, estate.resident);
+    expect(notYet.status).toBe(409);
+    expect(notYet.body.error.code).toBe('VISITOR_NOT_INSIDE');
+
+    const pass = await inside();
+    // The admin may make one for any visitor in the estate.
+    expect((await exitCodeFor(pass.id, estate.admin)).exitCode).toMatch(/^[0-9]{7}$/);
+    // The officer at the gate may not.
+    expect((await post(`/api/estate/passes/${pass.id}/exit-code`, estate.security)).status).toBe(403);
+    // Nor anyone in another estate.
+    const other = await seedEstate('palm', 'Palm Grove Estate');
+    expect((await post(`/api/estate/passes/${pass.id}/exit-code`, other.resident)).status).toBe(404);
+    expect((await post(`/api/estate/gate/passes/${pass.id}/let-out`, other.security, { code: '1234567' })).status).toBe(404);
+    // Residents cannot let visitors out themselves.
+    expect((await post(`/api/estate/gate/passes/${pass.id}/let-out`, estate.resident, { code: '1234567' })).status).toBe(403);
+  });
+
+  it('lets the officer check a visitor out without an exit code only with a reason', async () => {
+    const pass = await inside();
+    const noReason = await post(`/api/estate/gate/passes/${pass.id}/checkout`, estate.security);
+    expect(noReason.status).toBe(400);
+    expect(noReason.body.error.details.fields.reason).toBe('Say why the visitor is leaving without an exit code.');
+
+    const out = await post(`/api/estate/gate/passes/${pass.id}/checkout`, estate.security, { reason: 'Resident not answering' });
+    expect(out.status).toBe(200);
+    const log = (await get('/api/estate/logs?action=exit', estate.admin)).body.logs[0];
+    expect(log).toMatchObject({ result: 'success', reason: 'no exit code: Resident not answering' });
+    const told = await prisma.notification.findFirst({ where: { type: 'visitor.left' } });
+    expect(told?.body).toBe('Alice Smith was checked out at the gate without an exit code. Reason: Resident not answering');
   });
 });

@@ -356,6 +356,11 @@ model VisitorPass {
   /// The security officer who let the visitor in.
   admittedById     Int?
   revokedAt        DateTime?
+  /// The code the visitor shows to leave, made by the resident while the
+  /// visitor is inside. Never the same as any entry code in the estate.
+  exitCode         String?     @db.VarChar(12)
+  /// The exit code stops working after this.
+  exitCodeValidTo  DateTime?
   createdAt        DateTime    @default(now())
 
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -366,6 +371,7 @@ model VisitorPass {
   gateLogs       GateLog[]
 
   @@unique([organizationId, code])
+  @@unique([organizationId, exitCode])
   @@index([organizationId, status, validTo])
   @@index([hostMembershipId])
   @@index([houseId])
