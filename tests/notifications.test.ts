@@ -238,7 +238,7 @@ describe('registration and approval notifications', () => {
     expect(admin[0]).toMatchObject({
       type: 'membership.pending',
       title: 'New registration awaiting approval',
-      body: 'Officer Mike registered as Estate Security at Emerald Court.',
+      body: 'Officer Mike registered as Estate Portal at Emerald Court.',
       data: { membershipId },
     });
     expect(await types(other.token)).toEqual([]);
@@ -249,7 +249,7 @@ describe('registration and approval notifications', () => {
     expect(mine[0]).toMatchObject({
       type: 'membership.approved',
       title: 'Your registration was approved',
-      body: 'You can now use Hentory as Estate Security at Emerald Court.',
+      body: 'You can now use Hentory as Estate Portal at Emerald Court.',
     });
     expect(pushedTo('membership.approved')).toEqual(['fcm-device-token-of-officer-mike']);
 

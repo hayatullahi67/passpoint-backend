@@ -215,6 +215,8 @@ model Organization {
   /// Events only.
   description String?            @db.Text
   status      OrganizationStatus @default(pending)
+  /// Optional plan expiration set by Super Admin when activating the organisation.
+  expiresAt   DateTime?
   createdById Int
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt

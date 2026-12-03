@@ -34,15 +34,16 @@ const page = z.coerce.number().int().min(1).max(1000).default(1);
 const search = z.string().trim().min(1).max(100).optional();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2026-10-11.');
 const RELEASE_MODES = ['authorized_pickup', 'self_release', 'school_bus'] as const;
-const releaseMode = z.enum(RELEASE_MODES, 'Select how the child leaves school.');
-const fullName = z.string('Child\'s full name is required.').trim().min(2, 'Child\'s full name is required.').max(120);
+const releaseMode = z.enum(RELEASE_MODES, 'Select how the student leaves school.');
+const fullName = z.string('Student\'s full name is required.').trim().min(2, 'Student\'s full name is required.').max(120);
+const optionalFullName = z.string().trim().max(120).optional();
 const classId = z.number('Select the class.').int().positive('Select the class.');
 
 // ---------------------------------------------------------------------------
 // Students
 // ---------------------------------------------------------------------------
 
-const parentEnrolSchema = z.strictObject({ fullName, classId, releaseMode: releaseMode.default('authorized_pickup') });
+const parentEnrolSchema = z.strictObject({ fullName: optionalFullName, classId, releaseMode: releaseMode.default('authorized_pickup') });
 const adminEnrolSchema = parentEnrolSchema.extend({
   /** Optional: link the child to a parent already registered at the school. */
   parentMembershipId: z.number().int().positive().optional(),

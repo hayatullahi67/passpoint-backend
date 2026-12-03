@@ -179,13 +179,21 @@ adminRouter.get('/organizations/:organizationId', async (req, res) => {
 
 const organizationStatusSchema = z.strictObject({
   status: z.enum(['active', 'suspended', 'rejected']),
+  expiresAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  durationValue: z.number().int().positive().max(10000).optional(),
+  durationUnit: z.enum(['hours', 'days', 'weeks', 'months', 'years']).optional(),
 });
 
 /** PATCH /api/admin/organizations/:organizationId/status : activate, suspend or reject. */
 adminRouter.patch('/organizations/:organizationId/status', async (req, res) => {
   const organizationId = idParam(req.params['organizationId'], 'organisation');
-  const { status } = parse(organizationStatusSchema, req.body);
+  const { status, expiresAt, durationValue, durationUnit } = parse(organizationStatusSchema, req.body);
   const auth = authOf(req);
+
+  const parsedExpiresAt = expiresAt ? new Date(expiresAt) : null;
+  if (status === 'active' && parsedExpiresAt && parsedExpiresAt <= new Date()) {
+    throw badRequest('INVALID_EXPIRATION', 'Plan expiration must be in the future.');
+  }
 
   const organization = await prisma.$transaction(async (tx) => {
     const existing = await tx.organization.findUnique({
@@ -197,7 +205,10 @@ adminRouter.patch('/organizations/:organizationId/status', async (req, res) => {
       throw conflict('EMAIL_NOT_VERIFIED', 'The admin who registered this organisation has not confirmed their email address yet.');
     }
 
-    const updated = await tx.organization.update({ where: { id: organizationId }, data: { status } });
+    const updated = await tx.organization.update({
+      where: { id: organizationId },
+      data: status === 'active' ? { status, expiresAt: parsedExpiresAt } : { status },
+    });
 
     // The admin who registered the organisation is approved (or not) along with it.
     await tx.membership.updateMany({
@@ -220,13 +231,20 @@ adminRouter.patch('/organizations/:organizationId/status', async (req, res) => {
     title: status === 'active' ? `${organization.name} is now active` : `${organization.name} was ${status}`,
     body:
       status === 'active'
-        ? 'Hentory activated your organisation. You can now sign in and set it up.'
+        ? parsedExpiresAt
+          ? `Hentory activated your organisation until ${parsedExpiresAt.toUTCString()}. You can now sign in and set it up.`
+          : 'Hentory activated your organisation. You can now sign in and set it up.'
         : `Hentory marked your organisation as ${status}. Contact support if you have questions.`,
     organizationId,
   });
   void audit('organization.status_changed', requestContext(req), {
     userId: auth.userId,
-    metadata: { organizationId, name: organization.name, status },
+    metadata: {
+      organizationId,
+      name: organization.name,
+      status,
+      ...(parsedExpiresAt ? { expiresAt: parsedExpiresAt.toISOString(), durationValue, durationUnit } : {}),
+    },
   });
   res.json({ organization: { id: organization.id, name: organization.name, status: organization.status } });
 });

@@ -477,7 +477,7 @@ describe('sign-up: members joining an organisation', () => {
     });
     expect(res.status).toBe(201);
     expect(res.body.user.fullName).toBe('Officer Mike Johnson');
-    expect(res.body.registration).toMatchObject({ role: 'estate_security', roleLabel: 'Estate Security', house: null });
+    expect(res.body.registration).toMatchObject({ role: 'estate_security', roleLabel: 'Estate Portal', house: null });
   });
 
   it('checks that a teacher\'s class belongs to the chosen school', async () => {

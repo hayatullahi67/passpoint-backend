@@ -94,8 +94,16 @@ export function needsEmailVerification(user: { emailVerifiedAt: Date | null }): 
 const EMAIL_NOT_VERIFIED = () =>
   forbidden('EMAIL_NOT_VERIFIED', 'Confirm your email address with the code we sent you first.');
 
+function isPlanExpired(organization: { expiresAt: Date | null }): boolean {
+  return organization.expiresAt !== null && organization.expiresAt <= new Date();
+}
+
 function canEnter(membership: MembershipWithOrganization): boolean {
-  return membership.status === 'active' && membership.organization.status === 'active';
+  return (
+    membership.status === 'active' &&
+    membership.organization.status === 'active' &&
+    !isPlanExpired(membership.organization)
+  );
 }
 
 type OrganizationRow = MembershipWithOrganization['organization'];
@@ -108,6 +116,7 @@ export function organizationView(organization: OrganizationRow) {
     typeId: ORGANIZATION_TYPES[organization.type].id,
     name: organization.name,
     status: organization.status,
+    expiresAt: organization.expiresAt,
     address: organization.address,
     city: organization.city,
     totalHouses: organization.totalHouses,
@@ -250,7 +259,7 @@ async function createOrganization(
  */
 async function openOrganization(db: Db, organizationId: number, type: OrganizationTypeKey) {
   const organization = await db.organization.findUnique({ where: { id: organizationId } });
-  if (!organization || organization.type !== type || organization.status !== 'active') {
+  if (!organization || organization.type !== type || organization.status !== 'active' || isPlanExpired(organization)) {
     const label = ORGANIZATION_TYPES[type].label.toLowerCase();
     throw notFound('ORGANIZATION_NOT_FOUND', `That ${label} was not found or is not open for registration.`);
   }
@@ -536,6 +545,9 @@ export async function selectMembership(auth: AuthContext, membershipId: number, 
     throw forbidden('ORGANIZATION_NOT_ACTIVE', `${membership.organization.name} is ${membership.organization.status}.`, {
       status: membership.organization.status,
     });
+  }
+  if (isPlanExpired(membership.organization)) {
+    throw forbidden('PLAN_EXPIRED', `${membership.organization.name}'s plan has expired. Contact Hentory Support to renew.`);
   }
 
   const user = await prisma.user.findUnique({ where: { id: auth.userId } });

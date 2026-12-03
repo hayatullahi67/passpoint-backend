@@ -141,11 +141,34 @@ describe('organisations', () => {
     expect(res.body.organization).toMatchObject({ name: 'Emerald Court Estate', type: 'estate', totalHouses: 50, admin: { fullName: 'Sarah Jenkins' } });
     expect(res.body.roleBreakdown).toEqual({ estate_admin: 1, resident: 1, estate_security: 1 });
     expect(res.body.counts).toEqual({ members: 3, streets: 1, houses: 1, classes: 0, visitorCodes: 0 });
-    expect(res.body.members.map((m: { roleLabel: string }) => m.roleLabel).sort()).toEqual(['Estate Admin', 'Estate Resident', 'Estate Security']);
+    expect(res.body.members.map((m: { roleLabel: string }) => m.roleLabel).sort()).toEqual(['Estate Admin', 'Estate Portal', 'Estate Resident']);
     expect(JSON.stringify(res.body)).not.toContain('passwordHash');
 
     expect((await get('/api/admin/organizations/999999')).status).toBe(404);
     expect((await get('/api/admin/organizations/abc')).status).toBe(400);
+  });
+
+  it('activates an organisation with a plan expiration date and rejects past dates', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const bad = await patch(`/api/admin/organizations/${ids.estateId}/status`, {
+      status: 'active',
+      expiresAt: past,
+      durationValue: 1,
+      durationUnit: 'days',
+    });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.code).toBe('INVALID_EXPIRATION');
+
+    const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const ok = await patch(`/api/admin/organizations/${ids.estateId}/status`, {
+      status: 'active',
+      expiresAt: future,
+      durationValue: 7,
+      durationUnit: 'days',
+    });
+    expect(ok.status).toBe(200);
+    const detail = await get(`/api/admin/organizations/${ids.estateId}`);
+    expect(detail.body.organization.expiresAt).toBe(future);
   });
 });
 

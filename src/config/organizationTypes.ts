@@ -13,7 +13,7 @@ export const ORGANIZATION_TYPES = {
     roles: {
       estate_admin: { label: 'Estate Admin', createsOrganization: true },
       resident: { label: 'Estate Resident', createsOrganization: false },
-      estate_security: { label: 'Estate Security', createsOrganization: false },
+      estate_security: { label: 'Estate Portal', createsOrganization: false },
     },
   },
   school: {
@@ -24,7 +24,7 @@ export const ORGANIZATION_TYPES = {
       school_admin: { label: 'School Admin', createsOrganization: true },
       teacher: { label: 'Teacher', createsOrganization: false },
       parent: { label: 'Parent', createsOrganization: false },
-      school_security: { label: 'School Security', createsOrganization: false },
+      school_security: { label: 'School Portal', createsOrganization: false },
     },
   },
   event: {
@@ -33,7 +33,7 @@ export const ORGANIZATION_TYPES = {
     description: 'Conferences, venues and private events',
     roles: {
       event_organizer: { label: 'Event Organizer', createsOrganization: true },
-      event_security: { label: 'Event Security', createsOrganization: false },
+      event_security: { label: 'Event Portal', createsOrganization: false },
     },
   },
 } as const;

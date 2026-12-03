@@ -75,7 +75,7 @@ export function requireRole(...roles: RoleKey[]) {
 
     const membership = await prisma.membership.findUnique({
       where: { id: scope.membershipId },
-      include: { organization: { select: { status: true } }, user: { select: { status: true } } },
+      include: { organization: { select: { status: true, expiresAt: true } }, user: { select: { status: true } } },
     });
     const stillValid =
       membership &&
@@ -86,6 +86,9 @@ export function requireRole(...roles: RoleKey[]) {
       membership.organization.status === 'active' &&
       membership.user.status === 'active';
     if (!stillValid) throw forbidden('ACCOUNT_NOT_ACTIVE', 'This account is no longer active.');
+    if (membership.organization.expiresAt && membership.organization.expiresAt <= new Date()) {
+      throw forbidden('PLAN_EXPIRED', 'This organisation\'s plan has expired. Contact Hentory Support to renew.');
+    }
 
     next();
   };

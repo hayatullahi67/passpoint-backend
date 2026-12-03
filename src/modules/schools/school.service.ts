@@ -152,10 +152,10 @@ async function classInSchool(organizationId: number, classId: number) {
 }
 
 export interface EnrolStudentInput {
-  fullName: string;
+  fullName?: string | undefined;
   classId: number;
   releaseMode: ReleaseMode;
-  /** School admin only: link the child to a parent's account. */
+  /** School admin only: link the student to a parent's account. */
   parentMembershipId?: number | undefined;
 }
 
@@ -191,11 +191,13 @@ export async function enrolStudent(auth: AuthContext, scope: MembershipScope, in
 
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
+      const code = await newSchoolCode(organizationId);
+      const resolvedName = input.fullName && input.fullName.trim().length > 0 ? input.fullName.trim() : `Student ${code}`;
       const student = await prisma.student.create({
         data: {
           organizationId,
-          code: await newSchoolCode(organizationId),
-          fullName: input.fullName,
+          code,
+          fullName: resolvedName,
           classId,
           parentMembershipId,
           releaseMode: input.releaseMode,

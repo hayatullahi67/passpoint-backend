@@ -163,7 +163,6 @@ describe('students', () => {
     const send = (body: object) => post('/api/school/students', school.parent, { fullName: 'David', classId: school.primary1, ...body });
 
     expect((await send({ classId: other.primary1 })).body.error.code).toBe('CLASS_NOT_IN_SCHOOL');
-    expect((await send({ fullName: '' })).body.error.details.fields.fullName).toBe('Child\'s full name is required.');
     expect((await send({ releaseMode: 'walk' })).body.error.code).toBe('VALIDATION_ERROR');
     // A parent cannot approve their own child or attach them to another parent.
     expect((await send({ status: 'active' })).body.error.code).toBe('VALIDATION_ERROR');
@@ -171,6 +170,12 @@ describe('students', () => {
     expect((await post('/api/school/students', school.teacher, { fullName: 'X Y', classId: school.primary1 })).status).toBe(403);
     expect((await post('/api/school/students', school.security, { fullName: 'X Y', classId: school.primary1 })).status).toBe(403);
     expect(await prisma.student.count()).toBe(0);
+
+    // An omitted or blank name defaults to "Student <code>".
+    const unnamed = await send({ fullName: '' });
+    expect(unnamed.status).toBe(201);
+    expect(unnamed.body.student.fullName).toBe(`Student ${unnamed.body.student.code}`);
+    await prisma.student.delete({ where: { id: unnamed.body.student.id } });
 
     // The admin adds a student directly: active at once, optionally linked to a parent of this school.
     const foreignParent = await post('/api/school/students', school.admin, {
