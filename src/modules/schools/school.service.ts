@@ -73,14 +73,16 @@ export type StudentRow = Prisma.StudentGetPayload<{ include: ReturnType<typeof s
 type AttendanceRow = StudentRow['attendance'][number];
 
 function dayView(attendance: AttendanceRow | undefined) {
-  if (!attendance) return { status: 'not_marked' as const, checkInAt: null, checkOutAt: null, releaseType: null, onCampus: false };
+  if (!attendance) return { status: 'not_marked' as const, checkInAt: null, checkOutAt: null, awayAt: null, releaseType: null, onCampus: false };
   return {
     status: attendance.status,
     checkInAt: attendance.checkInAt,
     checkOutAt: attendance.checkOutAt,
+    /** Set while the student has stepped out and is expected back today. */
+    awayAt: attendance.awayAt,
     releaseType: attendance.releaseType,
-    /** At school now: arrived or marked present, and not yet released. */
-    onCampus: attendance.status !== 'absent' && attendance.checkOutAt === null,
+    /** At school now: arrived or marked present, not released and not stepped out. */
+    onCampus: attendance.status !== 'absent' && attendance.checkOutAt === null && attendance.awayAt === null,
   };
 }
 
@@ -599,6 +601,9 @@ export const GATE_MESSAGE: Record<string, string> = {
   student_absent: 'This student was marked absent today.',
   already_released: 'This student has already left school today.',
   pickup_pass_required: 'This student can only leave with an authorised pickup pass.',
+  not_checked_in: 'This student has not checked in at the gate today.',
+  already_checked_out: 'This student has already checked out and is not on the premises.',
+  student_away: 'This student has checked out and has not returned yet.',
 };
 
 export async function logGate(
@@ -608,7 +613,7 @@ export async function logGate(
     studentId?: number | null;
     pickupPassId?: number | null;
     code: string;
-    action: 'arrival' | 'release';
+    action: 'arrival' | 'release' | 'check_out' | 'check_in';
     result: 'success' | 'denied';
     reason?: string;
     /** Defaults to "code": every existing caller keeps its old behaviour. */
@@ -630,18 +635,25 @@ export async function logGate(
   });
 }
 
-/** Why a student may not be released right now, or null when they may. */
-function releaseBlock(student: StudentRow): 'student_not_active' | 'student_absent' | 'already_released' | null {
+/** Why a student may not be released for the day right now, or null when they may. */
+function releaseBlock(student: StudentRow): 'student_not_active' | 'student_absent' | 'already_released' | 'student_away' | null {
   if (student.status !== 'active') return 'student_not_active';
   const today = student.attendance[0];
   if (today?.checkOutAt) return 'already_released';
+  if (today?.awayAt) return 'student_away';
   if (today?.status === 'absent' && !today.checkInAt) return 'student_absent';
   return null;
 }
 
 export interface StudentGateResult {
   verdict: string;
+  /** First arrival of the day. */
   canCheckIn: boolean;
+  /** Step out of the compound for a short while (expected back today). */
+  canCheckOut: boolean;
+  /** Check back in after a check-out. */
+  canReturn: boolean;
+  /** Leave for the day. */
   canRelease: boolean;
   /** Which action a denial log belongs to. */
   action: 'arrival' | 'release';
@@ -651,12 +663,18 @@ export interface StudentGateResult {
  * What the gate may do for this student right now. Changes nothing.
  * Shared by the code lookup and the face identification so both apply exactly
  * the same rules.
+ *
+ * The day runs: arrive (check in) → on the premises → optionally check out
+ * and check back in as often as needed → leave for the day (release).
  */
 export function studentGateResult(student: StudentRow): StudentGateResult {
   const today = student.attendance[0];
   const active = student.status === 'active';
-  const canCheckIn = active && !today?.checkInAt && !today?.checkOutAt;
   const arrived = !!today && today.status !== 'absent';
+  const away = arrived && today.awayAt !== null && today.checkOutAt === null;
+  const canCheckIn = active && !today?.checkInAt && !today?.checkOutAt;
+  const canCheckOut = active && arrived && !today?.checkOutAt && today?.awayAt === null;
+  const canReturn = active && away;
   const block = releaseBlock(student);
   const mayLeaveAlone = student.releaseMode !== 'authorized_pickup';
   const canRelease = active && arrived && block === null && mayLeaveAlone;
@@ -664,9 +682,9 @@ export function studentGateResult(student: StudentRow): StudentGateResult {
   let verdict = 'valid';
   if (!active) verdict = 'student_not_active';
   else if (block === 'already_released') verdict = 'already_released';
-  else if (!canCheckIn && !canRelease) verdict = mayLeaveAlone ? (block ?? 'valid') : 'pickup_pass_required';
+  else if (!canCheckIn && !canCheckOut && !canReturn && !canRelease) verdict = mayLeaveAlone ? (block ?? 'valid') : 'pickup_pass_required';
 
-  return { verdict, canCheckIn, canRelease, action: today?.checkInAt ? 'release' : 'arrival' };
+  return { verdict, canCheckIn, canCheckOut, canReturn, canRelease, action: today?.checkInAt ? 'release' : 'arrival' };
 }
 
 /**
@@ -714,6 +732,8 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
       verdict: outcome,
       message: GATE_MESSAGE[outcome],
       canCheckIn: false,
+      canCheckOut: false,
+      canReturn: false,
       canRelease,
       student: studentView(student),
       pickupPass: pickupView(pass, now),
@@ -731,6 +751,8 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
       verdict: 'invalid',
       message: scan.rejected ? 'This QR code is not a genuine Hentory code for this gate.' : GATE_MESSAGE['invalid'],
       canCheckIn: false,
+      canCheckOut: false,
+      canReturn: false,
       canRelease: false,
       student: null,
       pickupPass: null,
@@ -752,8 +774,10 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
   return {
     kind: 'student' as const,
     verdict: gate.verdict,
-    message: GATE_MESSAGE[gate.verdict],
+    message: gate.canReturn ? 'This student checked out earlier. Confirm check in to return.' : GATE_MESSAGE[gate.verdict],
     canCheckIn: gate.canCheckIn,
+    canCheckOut: gate.canCheckOut,
+    canReturn: gate.canReturn,
     canRelease: gate.canRelease,
     student: studentView(student),
     pickupPass: null,
@@ -769,6 +793,27 @@ export async function checkInStudent(auth: AuthContext, scope: MembershipScope, 
   const student = await prisma.student.findFirst({ where: { id: studentId, organizationId }, select: { id: true, code: true, status: true, fullName: true } });
   if (!student) throw notFound('STUDENT_NOT_FOUND', 'That student was not found.');
   if (student.status !== 'active') throw conflict('STUDENT_NOT_ACTIVE', GATE_MESSAGE['student_not_active']!);
+
+  // Already at school and stepped out earlier today: this is the return, not a
+  // new arrival. Clearing awayAt puts the student back on the premises.
+  const today = await prisma.attendance.findUnique({ where: { studentId_date: { studentId, date } } });
+  if (today && today.checkOutAt === null && today.awayAt !== null) {
+    const { count } = await prisma.attendance.updateMany({ where: { id: today.id, awayAt: { not: null }, checkOutAt: null }, data: { awayAt: null } });
+    if (count === 0) {
+      await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'check_in', result: 'denied', reason: 'already_checked_in', method });
+      throw conflict('ALREADY_CHECKED_IN', 'This student is already at school.');
+    }
+    await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'check_in', result: 'success', method });
+    await notifyUsers(await parentOf(studentId), {
+      type: 'student.returned',
+      title: `${student.fullName} returned to school`,
+      body: `${student.fullName} checked in again at the gate.`,
+      organizationId,
+      data: { studentId },
+    });
+    void audit('school_gate.returned', context, { userId: auth.userId, metadata: { studentId } });
+    return { message: `${student.fullName} has been checked in again.`, ...(await getStudent(scope, studentId)) };
+  }
 
   let checkedIn = false;
   try {
@@ -803,6 +848,46 @@ export async function checkInStudent(auth: AuthContext, scope: MembershipScope, 
   });
   void audit('school_gate.checked_in', context, { userId: auth.userId, metadata: { studentId } });
   return { message: `${student.fullName} has been checked in.`, ...(await getStudent(scope, studentId)) };
+}
+
+/**
+ * The student steps out of the compound for a short while (to buy something,
+ * an appointment) and is expected back the same day. Only a student who is at
+ * school right now and has not left for the day can check out. Checking back
+ * in uses the normal check-in action.
+ */
+export async function checkOutStudent(auth: AuthContext, scope: MembershipScope, studentId: number, context: RequestContext, method: GateMethod = 'code') {
+  const organizationId = scope.organizationId;
+  const now = new Date();
+  const date = localDate(now);
+
+  const student = await prisma.student.findFirst({ where: { id: studentId, organizationId }, include: studentInclude(date) });
+  if (!student) throw notFound('STUDENT_NOT_FOUND', 'That student was not found.');
+
+  const refuse = async (reason: string): Promise<never> => {
+    await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'check_out', result: 'denied', reason, method });
+    throw new AppError(409, 'CHECK_OUT_NOT_ALLOWED', GATE_MESSAGE[reason] ?? 'This student cannot check out right now.', { verdict: reason });
+  };
+
+  if (student.status !== 'active') await refuse('student_not_active');
+  const today = student.attendance[0];
+  if (!today || today.status === 'absent') return refuse('not_checked_in');
+  if (today.checkOutAt) await refuse('already_released');
+  if (today.awayAt) await refuse('already_checked_out');
+
+  const claimed = await prisma.attendance.updateMany({ where: { id: today.id, awayAt: null, checkOutAt: null }, data: { awayAt: now } });
+  if (claimed.count === 0) await refuse('already_checked_out');
+
+  await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'check_out', result: 'success', method });
+  await notifyUsers(await parentOf(studentId), {
+    type: 'student.checked_out',
+    title: `${student.fullName} checked out`,
+    body: `${student.fullName} left the school compound. Check in again when they return.`,
+    organizationId,
+    data: { studentId },
+  });
+  void audit('school_gate.checked_out', context, { userId: auth.userId, metadata: { studentId } });
+  return { message: `${student.fullName} has checked out.`, ...(await getStudent(scope, studentId)) };
 }
 
 /**
@@ -940,7 +1025,7 @@ export async function denyPickup(auth: AuthContext, scope: MembershipScope, pass
 // ---------------------------------------------------------------------------
 
 export interface ListLogsQuery {
-  action?: 'arrival' | 'release' | undefined;
+  action?: 'arrival' | 'release' | 'check_out' | 'check_in' | undefined;
   result?: 'success' | 'denied' | undefined;
   date?: string | undefined;
   search?: string | undefined;
@@ -1029,6 +1114,8 @@ export async function getDashboard(scope: MembershipScope) {
     absent: count('absent'),
     notMarked: count('not_marked'),
     onCampus: days.filter((day) => day.onCampus).length,
+    /** Stepped out of the compound and expected back today. */
+    checkedOut: days.filter((day) => day.awayAt !== null && day.checkOutAt === null).length,
     releasedToday: days.filter((day) => day.checkOutAt !== null).length,
   };
 
@@ -1065,6 +1152,7 @@ export async function getDashboard(scope: MembershipScope) {
       role: scope.role,
       onCampus: attendance.onCampus,
       arrivedToday,
+      checkedOut: attendance.checkedOut,
       releasedToday: attendance.releasedToday,
       activePickupPasses,
     };
@@ -1089,6 +1177,7 @@ export async function getDashboard(scope: MembershipScope) {
     absentToday: attendance.absent,
     notMarkedToday: attendance.notMarked,
     onCampus: attendance.onCampus,
+    checkedOut: attendance.checkedOut,
     releasedToday: attendance.releasedToday,
     teachers,
     parents,

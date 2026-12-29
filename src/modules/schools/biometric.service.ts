@@ -14,7 +14,7 @@ import { logGate, pickupGateResult, pickupInclude, pickupView, studentGateResult
 const DEFAULT_SETTINGS = { codeEnabled: true, faceEnabled: false, defaultMethod: 'code', faceThreshold: 0.363, faceMargin: 0.05 } as const;
 const tokenHash = (value: string) => createHash('sha256').update(value).digest('hex');
 
-export type FaceGateAction = 'check_in' | 'release' | 'deny';
+export type FaceGateAction = 'check_in' | 'check_out' | 'release' | 'deny';
 
 async function issueGateAuthorization(auth: AuthContext, scope: MembershipScope, action: FaceGateAction, studentId: number, pickupPassId?: number) {
   const token = randomBytes(32).toString('base64url');
@@ -128,14 +128,23 @@ export async function recordStudentConsent(auth: AuthContext, scope: MembershipS
   return { notice: notice(), consent: { decision: consent.decision, version: consent.consentVersion, recordedAt: consent.recordedAt }, enrolled: false };
 }
 
-async function mayEnrol(auth: AuthContext, scope: MembershipScope) {
+async function mayEnrol(auth: AuthContext, scope: MembershipScope, studentId?: number) {
   if (scope.role === 'school_admin') return;
-  const membership = await prisma.membership.findFirst({ where: { id: scope.membershipId, userId: auth.userId, organizationId: scope.organizationId, status: 'active', canEnrolBiometrics: true }, select: { id: true } });
-  if (!membership) throw forbidden('BIOMETRIC_ENROLMENT_NOT_ALLOWED', 'Your account is not allowed to enrol face templates.');
+  const membership = await prisma.membership.findFirst({
+    where: { id: scope.membershipId, userId: auth.userId, organizationId: scope.organizationId, status: 'active' },
+    select: { role: true, classId: true, canEnrolBiometrics: true },
+  });
+  if (membership?.canEnrolBiometrics) return;
+  // A class teacher may enrol the students of the class the admin assigned to them.
+  if (membership?.role === 'teacher' && membership.classId !== null && studentId !== undefined) {
+    const student = await prisma.student.findFirst({ where: { id: studentId, organizationId: scope.organizationId }, select: { classId: true } });
+    if (student && student.classId === membership.classId) return;
+  }
+  throw forbidden('BIOMETRIC_ENROLMENT_NOT_ALLOWED', 'Your account is not allowed to enrol face templates.');
 }
 
 export async function enrolStudentFace(auth: AuthContext, scope: MembershipScope, studentId: number, values: number[], quality: number | undefined, context: RequestContext) {
-  await mayEnrol(auth, scope);
+  await mayEnrol(auth, scope, studentId);
   await requireFaceEnabled(scope.organizationId);
   const student = await requireStudent(scope, studentId);
   if (student.status !== 'active') throw badRequest('STUDENT_NOT_ACTIVE', 'Only active students can be enrolled.');
@@ -159,7 +168,7 @@ export async function enrolStudentFace(auth: AuthContext, scope: MembershipScope
 }
 
 export async function removeStudentFace(auth: AuthContext, scope: MembershipScope, studentId: number, context: RequestContext) {
-  await mayEnrol(auth, scope);
+  await mayEnrol(auth, scope, studentId);
   await requireStudent(scope, studentId);
   await prisma.biometricTemplate.updateMany({ where: { organizationId: scope.organizationId, studentId, status: 'active' }, data: { status: 'revoked', revokedAt: new Date() } });
   void audit('school.biometric_student_removed', context, { userId: auth.userId, metadata: { studentId } });
@@ -213,10 +222,11 @@ export async function identifyFace(auth: AuthContext, scope: MembershipScope, va
     const student = candidate.template.student;
     const gate = studentGateResult(student);
     const faceAuthorizations = {
-      ...(gate.canCheckIn ? { checkIn: await issueGateAuthorization(auth, scope, 'check_in', student.id) } : {}),
+      ...(gate.canCheckIn || gate.canReturn ? { checkIn: await issueGateAuthorization(auth, scope, 'check_in', student.id) } : {}),
+      ...(gate.canCheckOut ? { checkOut: await issueGateAuthorization(auth, scope, 'check_out', student.id) } : {}),
       ...(gate.canRelease ? { release: await issueGateAuthorization(auth, scope, 'release', student.id) } : {}),
     };
-    return { kind: 'student' as const, method: 'face' as const, faceAuthorizations, score: candidate.score, verdict: gate.verdict, message: gate.verdict === 'valid' ? 'Face identified. Review and confirm the gate action.' : 'Face identified, but the gate action is not currently allowed.', canCheckIn: gate.canCheckIn, canRelease: gate.canRelease, student: studentView(student), pickupPass: null };
+    return { kind: 'student' as const, method: 'face' as const, faceAuthorizations, score: candidate.score, verdict: gate.verdict, message: gate.canReturn ? 'Face identified. Confirm check in to return.' : gate.verdict === 'valid' ? 'Face identified. Review and confirm the gate action.' : 'Face identified, but the gate action is not currently allowed.', canCheckIn: gate.canCheckIn, canCheckOut: gate.canCheckOut, canReturn: gate.canReturn, canRelease: gate.canRelease, student: studentView(student), pickupPass: null };
   }
   const pass = candidate.template.pickupPass;
   if (!pass) return { kind: 'none' as const, verdict: 'no_match', message: 'No eligible face match was found.' };

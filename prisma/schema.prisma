@@ -103,6 +103,10 @@ enum PickupPassStatus {
 enum SchoolGateAction {
   arrival
   release
+  /// Left the compound for a short while, expected back the same day.
+  check_out
+  /// Came back in after a check-out.
+  check_in
 }
 
 /// Who a biometric template or consent record belongs to: a student at the
@@ -540,8 +544,12 @@ model Attendance {
   status         AttendanceStatus
   /// When security checked the student in at the gate.
   checkInAt      DateTime?
-  /// When the student left.
+  /// When the student left for the day.
   checkOutAt     DateTime?
+  /// When the student stepped out of the compound and is expected back the
+  /// same day. Null while on the premises, before arrival, or after leaving
+  /// for the day.
+  awayAt         DateTime?
   /// "pickup_pass", "self_release" or "school_bus".
   releaseType    String?          @db.VarChar(30)
   pickupPassId   Int?

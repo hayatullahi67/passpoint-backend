@@ -214,13 +214,17 @@ describe('student enrolment', () => {
 
     await grantConsent(child.id);
 
-    // A teacher cannot enrol until the admin allows it; the admin always can.
-    const notAllowed = await enrol(child.id, vector(0), school.teacher);
-    expect(notAllowed.status).toBe(403);
-    expect(notAllowed.body.error.code).toBe('BIOMETRIC_ENROLMENT_NOT_ALLOWED');
+    // A security officer cannot enrol until the admin allows it; the admin always can.
     const byOfficer = await enrol(child.id, vector(0), school.security);
     expect(byOfficer.status).toBe(403);
     expect(byOfficer.body.error.code).toBe('BIOMETRIC_ENROLMENT_NOT_ALLOWED');
+    // A teacher of another class cannot enrol this child either.
+    const otherClass = await prisma.schoolClass.create({ data: { organizationId: school.organizationId, name: 'Primary 2' } });
+    await prisma.membership.update({ where: { id: school.teacherMembershipId }, data: { classId: otherClass.id } });
+    const otherClassTeacher = await enrol(child.id, vector(0), school.teacher);
+    expect(otherClassTeacher.status).toBe(403);
+    expect(otherClassTeacher.body.error.code).toBe('BIOMETRIC_ENROLMENT_NOT_ALLOWED');
+    await prisma.membership.update({ where: { id: school.teacherMembershipId }, data: { classId: school.classId } });
 
     const enrolled = await enrol(child.id, vector(0));
     expect(enrolled.status).toBe(201);
@@ -231,6 +235,11 @@ describe('student enrolment', () => {
     expect(templates[0]).toMatchObject({ subjectType: 'student', status: 'active', modelVersion: 'sface_v1', embeddingDim: 128 });
     // Encrypted at rest: 12-byte IV + 16-byte tag + 128 float32, never the plain vector.
     expect(templates[0]!.embedding.length).toBe(12 + 16 + 128 * 4);
+
+    // The class teacher can enrol the students of their own class without any extra permission.
+    const byClassTeacher = await enrol(child.id, vector(0), school.teacher);
+    expect(byClassTeacher.status).toBe(201);
+    expect(await prisma.biometricTemplate.count({ where: { studentId: child.id, status: 'active' } })).toBe(1);
 
     // The permission is visible to the member's own session so the app can show (or hide) enrolment controls.
     const before = await get('/api/auth/me', school.teacher);
@@ -303,10 +312,12 @@ describe('face identification', () => {
     expect(replay.status).toBe(403);
     expect(replay.body.error.code).toBe('INVALID_FACE_AUTHORIZATION');
 
-    // Identified again, the child now needs a pickup pass: no action is offered.
+    // Identified again while on the premises: the child may step out, but not
+    // be released for the day (a pickup pass is required for that).
     const again = await post('/api/school/gate/identify-face', school.security, { embedding: vector(0) });
-    expect(again.body).toMatchObject({ kind: 'student', verdict: 'pickup_pass_required', canCheckIn: false, canRelease: false });
-    expect(again.body.faceAuthorizations).toEqual({});
+    expect(again.body).toMatchObject({ kind: 'student', verdict: 'valid', canCheckIn: false, canCheckOut: true, canReturn: false, canRelease: false });
+    expect(again.body.faceAuthorizations.checkOut).toEqual(expect.any(String));
+    expect(again.body.faceAuthorizations.release).toBeUndefined();
 
     // Today's attendance is read on the school's calendar day.
     expect(await prisma.attendance.count({ where: { studentId: child.id, date: TODAY } })).toBe(1);
@@ -500,5 +511,115 @@ describe('code gate switch', () => {
     const bothOff = await patch('/api/school-admin/gate-settings', school.admin, { codeEnabled: false, faceEnabled: false });
     expect(bothOff.status).toBe(400);
     expect(bothOff.body.error.code).toBe('NO_GATE_METHOD');
+  });
+});
+
+describe('student check-out and check-in during the day', () => {
+  it('lets a checked-in student step out and come back with their code, logging every event', async () => {
+    const child = await enrolledChild();
+
+    // Not at school yet: cannot check out.
+    const early = await post(`/api/school/gate/students/${child.id}/check-out`, school.security, {});
+    expect(early.status).toBe(409);
+    expect(early.body.error.code).toBe('CHECK_OUT_NOT_ALLOWED');
+
+    // Arrives.
+    expect((await post(`/api/school/gate/students/${child.id}/check-in`, school.security, {})).status).toBe(200);
+
+    // On the premises: the gate offers check-out, not release (pickup pass is required).
+    const onSite = await post('/api/school/gate/lookup', school.security, { code: child.code });
+    expect(onSite.body).toMatchObject({ kind: 'student', canCheckIn: false, canCheckOut: true, canReturn: false, canRelease: false });
+
+    // Steps out.
+    const out = await post(`/api/school/gate/students/${child.id}/check-out`, school.security, {});
+    expect(out.status).toBe(200);
+    expect(out.body.message).toBe('David Oladimeji has checked out.');
+    expect(out.body.student.today).toMatchObject({ onCampus: false });
+    expect(out.body.student.today.awayAt).not.toBeNull();
+
+    // Cannot step out twice, and cannot leave for the day while away.
+    const twice = await post(`/api/school/gate/students/${child.id}/check-out`, school.security, {});
+    expect(twice.status).toBe(409);
+    expect(twice.body.error.code).toBe('CHECK_OUT_NOT_ALLOWED');
+    // Even with a valid pickup pass, a student who is out cannot be released for the day.
+    const passRes = await post('/api/school/pickup-passes', school.parent, {
+      studentId: child.id,
+      collectorName: 'Uncle John Doe',
+      collectorPhone: '+234 803 999 1111',
+      relationship: 'uncle',
+      validFrom: new Date(Date.now() - HOUR).toISOString(),
+      validTo: new Date(Date.now() + 3 * HOUR).toISOString(),
+    });
+    const pass = passRes.body.pickupPass as { id: number };
+    const release = await post(`/api/school/gate/students/${child.id}/release`, school.security, { pickupPassId: pass.id });
+    expect(release.status).toBe(409);
+    expect(release.body.error.details.verdict).toBe('student_away');
+
+    // Away: the gate offers the return.
+    const away = await post('/api/school/gate/lookup', school.security, { code: child.code });
+    expect(away.body).toMatchObject({ kind: 'student', canCheckOut: false, canReturn: true, canRelease: false });
+    expect(away.body.message).toMatch(/checked out earlier/i);
+
+    // Comes back in.
+    const back = await post(`/api/school/gate/students/${child.id}/check-in`, school.security, {});
+    expect(back.status).toBe(200);
+    expect(back.body.message).toBe('David Oladimeji has been checked in again.');
+    expect(back.body.student.today).toMatchObject({ onCampus: true });
+    expect(back.body.student.today.awayAt).toBeNull();
+
+    // A second arrival on the same day is still refused.
+    const again = await post(`/api/school/gate/students/${child.id}/check-in`, school.security, {});
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('ALREADY_CHECKED_IN');
+
+    // Every check-out and check-in is in the gate log, in order.
+    const logs = await prisma.schoolGateLog.findMany({ where: { studentId: child.id }, orderBy: { id: 'asc' } });
+    expect(logs.map((l) => `${l.action}:${l.result}`)).toEqual([
+      'check_out:denied',
+      'arrival:success',
+      'check_out:success',
+      'check_out:denied',
+      'release:denied',
+      'check_in:success',
+      'arrival:denied',
+    ]);
+
+    // The dashboard counts the student back on campus, not out.
+    const dashboard = await get('/api/school/dashboard', school.security);
+    expect(dashboard.body).toMatchObject({ onCampus: 1, checkedOut: 0, arrivedToday: 1, releasedToday: 0 });
+  });
+
+  it('supports face check-out and face return with single-use proofs', async () => {
+    await enableFace();
+    const child = await enrolledChild();
+    await grantConsent(child.id);
+    expect((await enrol(child.id, vector(0))).status).toBe(201);
+    expect((await post(`/api/school/gate/students/${child.id}/check-in`, school.security, {})).status).toBe(200);
+
+    const onSite = await post('/api/school/gate/identify-face', school.security, { embedding: vector(0) });
+    expect(onSite.body).toMatchObject({ kind: 'student', canCheckOut: true, canReturn: false, canRelease: false });
+    const outToken = onSite.body.faceAuthorizations.checkOut as string;
+    expect(outToken).toEqual(expect.any(String));
+    expect(onSite.body.faceAuthorizations.checkIn).toBeUndefined();
+
+    const bogus = await post(`/api/school/gate/students/${child.id}/check-out`, school.security, { method: 'face', faceAuthorization: 'y'.repeat(43) });
+    expect(bogus.status).toBe(403);
+    expect(bogus.body.error.code).toBe('INVALID_FACE_AUTHORIZATION');
+
+    const out = await post(`/api/school/gate/students/${child.id}/check-out`, school.security, { method: 'face', faceAuthorization: outToken });
+    expect(out.status).toBe(200);
+    const replay = await post(`/api/school/gate/students/${child.id}/check-out`, school.security, { method: 'face', faceAuthorization: outToken });
+    expect(replay.status).toBe(403);
+
+    const away = await post('/api/school/gate/identify-face', school.security, { embedding: vector(0) });
+    expect(away.body).toMatchObject({ kind: 'student', canCheckOut: false, canReturn: true });
+    const backToken = away.body.faceAuthorizations.checkIn as string;
+    expect(backToken).toEqual(expect.any(String));
+    const back = await post(`/api/school/gate/students/${child.id}/check-in`, school.security, { method: 'face', faceAuthorization: backToken });
+    expect(back.status).toBe(200);
+    expect(back.body.student.today).toMatchObject({ onCampus: true });
+
+    const logs = await prisma.schoolGateLog.findMany({ where: { studentId: child.id, result: 'success' }, orderBy: { id: 'asc' } });
+    expect(logs.map((l) => `${l.action}:${l.method}`)).toEqual(['arrival:code', 'check_out:face', 'check_in:face']);
   });
 });

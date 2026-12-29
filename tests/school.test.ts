@@ -382,9 +382,9 @@ describe('the school gate', () => {
     expect(twice.status).toBe(409);
     expect(twice.body.error.code).toBe('ALREADY_CHECKED_IN');
 
-    // This child may only leave with a pickup pass.
+    // This child may not leave for the day without a pickup pass, but may step out and return.
     const card = await post('/api/school/gate/lookup', school.security, { code: child.code });
-    expect(card.body).toMatchObject({ verdict: 'pickup_pass_required', canCheckIn: false, canRelease: false });
+    expect(card.body).toMatchObject({ verdict: 'valid', canCheckIn: false, canCheckOut: true, canReturn: false, canRelease: false });
     const alone = await post(`/api/school/gate/students/${child.id}/release`, school.security);
     expect(alone.status).toBe(409);
     expect(alone.body.error).toMatchObject({ code: 'RELEASE_NOT_ALLOWED', details: { verdict: 'pickup_pass_required' } });
@@ -588,6 +588,7 @@ describe('gate log and dashboard', () => {
       absentToday: 1,
       notMarkedToday: 0,
       onCampus: 1,
+      checkedOut: 0,
       releasedToday: 1,
       teachers: 1,
       parents: 1,
@@ -604,6 +605,7 @@ describe('gate log and dashboard', () => {
       role: 'school_security',
       onCampus: 1,
       arrivedToday: 2,
+      checkedOut: 0,
       releasedToday: 1,
       activePickupPasses: 1,
     });
@@ -617,6 +619,7 @@ describe('gate log and dashboard', () => {
       absent: 1,
       notMarked: 0,
       onCampus: 1,
+      checkedOut: 0,
       releasedToday: 0,
     });
 

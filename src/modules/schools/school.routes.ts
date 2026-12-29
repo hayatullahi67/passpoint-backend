@@ -230,6 +230,15 @@ schoolRouter.post('/gate/students/:studentId/check-in', gateLimiter, gateStaff, 
   res.json(await school.checkInStudent(authOf(req), scopeOf(req), studentId, requestContext(req), method));
 });
 
+/** POST /api/school/gate/students/:studentId/check-out : step out for a short while. */
+schoolRouter.post('/gate/students/:studentId/check-out', gateLimiter, gateStaff, async (req, res) => {
+  const studentId = idParam(req.params['studentId'], 'student');
+  const { method, faceAuthorization } = parse(z.strictObject({ method: gateMethod, faceAuthorization: z.string().min(20).optional() }), req.body);
+  if (method === 'face') await consumeFaceAuthorization(authOf(req), scopeOf(req), faceAuthorization ?? '', 'check_out', studentId);
+  else await assertCodeGateEnabled(scopeOf(req).organizationId);
+  res.json(await school.checkOutStudent(authOf(req), scopeOf(req), studentId, requestContext(req), method));
+});
+
 const releaseSchema = z.strictObject({
   /** Required unless the student may leave on their own or by school bus. */
   pickupPassId: z.number().int().positive().optional(),
@@ -262,7 +271,7 @@ schoolRouter.post('/gate/pickup-passes/:passId/deny', gateLimiter, gateStaff, as
 // ---------------------------------------------------------------------------
 
 const listLogsSchema = z.strictObject({
-  action: z.enum(['arrival', 'release']).optional(),
+  action: z.enum(['arrival', 'release', 'check_out', 'check_in']).optional(),
   result: z.enum(['success', 'denied']).optional(),
   date: day.optional(),
   search,
