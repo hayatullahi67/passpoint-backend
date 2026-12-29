@@ -86,4 +86,6 @@ export const accountLimiter = limiter('account', 15, 60, 'Too many attempts. Try
 // Generous enough for busy gates sharing a network, tight enough to make guessing codes pointless.
 export const gateLimiter = limiter('gate', 15, 1000, 'Too many gate requests. Try again shortly.');
 export const uploadLimiter = limiter('upload', 15, 100, 'Too many uploads. Try again later.');
+/** Face vectors are sensitive and expensive to compare; no bulk probing. */
+export const biometricLimiter = limiter('biometric', 15, 120, 'Too many face-identification requests. Try again shortly.');
 export const directoryLimiter = limiter('directory', 15, 600, 'Too many searches. Try again later.');

@@ -11,6 +11,7 @@ import { deletePhoto, receivePhoto, savePhoto, sendPhoto } from '../../lib/uploa
 import { idParam, parse } from '../../middleware/validate.js';
 import { phoneSchema } from '../auth/auth.schemas.js';
 import * as school from './school.service.js';
+import { assertCodeGateEnabled, consumeFaceAuthorization } from './biometric.service.js';
 
 /**
  * Day-to-day school work: students, attendance, pickup passes, the school
@@ -210,38 +211,50 @@ schoolRouter.post('/pickup-passes/:passId/revoke', parentOrAdmin, async (req, re
 const lookupSchema = z.strictObject({
   code: z.string('Enter or scan a code.').trim().min(1, 'Enter or scan a code.').max(200),
 });
+const gateMethod = z.enum(['code', 'face']).default('code');
 
 /** POST /api/school/gate/lookup : step one, check a student card or pickup pass. */
 schoolRouter.post('/gate/lookup', gateLimiter, gateStaff, async (req, res) => {
   const { code } = parse(lookupSchema, req.body);
+  // A school that has turned code identification off cannot use codes at the gate.
+  await assertCodeGateEnabled(scopeOf(req).organizationId);
   res.json(await school.lookupCode(authOf(req), scopeOf(req), code));
 });
 
 /** POST /api/school/gate/students/:studentId/check-in : the student arrives. */
 schoolRouter.post('/gate/students/:studentId/check-in', gateLimiter, gateStaff, async (req, res) => {
   const studentId = idParam(req.params['studentId'], 'student');
-  res.json(await school.checkInStudent(authOf(req), scopeOf(req), studentId, requestContext(req)));
+  const { method, faceAuthorization } = parse(z.strictObject({ method: gateMethod, faceAuthorization: z.string().min(20).optional() }), req.body);
+  if (method === 'face') await consumeFaceAuthorization(authOf(req), scopeOf(req), faceAuthorization ?? '', 'check_in', studentId);
+  else await assertCodeGateEnabled(scopeOf(req).organizationId);
+  res.json(await school.checkInStudent(authOf(req), scopeOf(req), studentId, requestContext(req), method));
 });
 
 const releaseSchema = z.strictObject({
   /** Required unless the student may leave on their own or by school bus. */
   pickupPassId: z.number().int().positive().optional(),
+  method: gateMethod,
+  faceAuthorization: z.string().min(20).optional(),
 });
 
 /** POST /api/school/gate/students/:studentId/release : the student leaves. */
 schoolRouter.post('/gate/students/:studentId/release', gateLimiter, gateStaff, async (req, res) => {
   const studentId = idParam(req.params['studentId'], 'student');
-  const { pickupPassId } = parse(releaseSchema, req.body);
-  res.json(await school.releaseStudent(authOf(req), scopeOf(req), studentId, pickupPassId, requestContext(req)));
+  const { pickupPassId, method, faceAuthorization } = parse(releaseSchema, req.body);
+  if (method === 'face') await consumeFaceAuthorization(authOf(req), scopeOf(req), faceAuthorization ?? '', 'release', studentId, pickupPassId);
+  else await assertCodeGateEnabled(scopeOf(req).organizationId);
+  res.json(await school.releaseStudent(authOf(req), scopeOf(req), studentId, pickupPassId, requestContext(req), method));
 });
 
-const denySchema = z.strictObject({ reason: z.string().trim().min(1).max(100).optional() });
+const denySchema = z.strictObject({ reason: z.string().trim().min(1).max(100).optional(), method: gateMethod, faceAuthorization: z.string().min(20).optional() });
 
 /** POST /api/school/gate/pickup-passes/:passId/deny : the officer turns the collector away. */
 schoolRouter.post('/gate/pickup-passes/:passId/deny', gateLimiter, gateStaff, async (req, res) => {
   const passId = idParam(req.params['passId'], 'pickup pass');
-  const { reason } = parse(denySchema, req.body);
-  res.json(await school.denyPickup(authOf(req), scopeOf(req), passId, reason));
+  const { reason, method, faceAuthorization } = parse(denySchema, req.body);
+  if (method === 'face') await consumeFaceAuthorization(authOf(req), scopeOf(req), faceAuthorization ?? '', 'deny', undefined, passId);
+  else await assertCodeGateEnabled(scopeOf(req).organizationId);
+  res.json(await school.denyPickup(authOf(req), scopeOf(req), passId, reason, method));
 });
 
 // ---------------------------------------------------------------------------

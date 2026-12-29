@@ -12,6 +12,7 @@ import { idParam, parse } from '../../middleware/validate.js';
 import { emailSchema, phoneSchema } from '../auth/auth.schemas.js';
 import { hashPassword, PASSWORD_MAX_LENGTH, passwordWeakness } from '../auth/password.js';
 import * as school from './school.service.js';
+import * as biometric from './biometric.service.js';
 
 /**
  * School admin: classes, staff and parents, student approvals, and creating
@@ -154,6 +155,7 @@ const memberSelect = {
   status: true,
   assignedGate: true,
   shift: true,
+  canEnrolBiometrics: true,
   createdAt: true,
   user: { select: { id: true, fullName: true, email: true, phone: true, lastLoginAt: true } },
   schoolClass: { select: { id: true, name: true } },
@@ -259,6 +261,23 @@ schoolAdminRouter.patch('/security/:membershipId', async (req, res) => {
   });
   if (count === 0) throw notFound('MEMBER_NOT_FOUND', 'That security officer was not found in your school.');
   res.json({ member: memberView(await findMember(membershipId)) });
+});
+
+const gateSettingsSchema = z.strictObject({
+  codeEnabled: z.boolean().optional(),
+  faceEnabled: z.boolean().optional(),
+  defaultMethod: z.enum(['code', 'face']).optional(),
+  faceThreshold: z.number().finite().min(-1).max(1).optional(),
+  faceMargin: z.number().finite().min(0).max(1).optional(),
+}).refine((value) => Object.keys(value).length > 0, 'Send at least one setting.');
+
+schoolAdminRouter.patch('/gate-settings', async (req, res) => {
+  res.json(await biometric.updateGateSettings(authOf(req), scopeOf(req), parse(gateSettingsSchema, req.body), requestContext(req)));
+});
+
+schoolAdminRouter.patch('/members/:membershipId/biometric-permission', async (req, res) => {
+  const { canEnrolBiometrics } = parse(z.strictObject({ canEnrolBiometrics: z.boolean() }), req.body);
+  res.json(await biometric.setMemberPermission(authOf(req), scopeOf(req), idParam(req.params['membershipId'], 'membership'), canEnrolBiometrics, requestContext(req)));
 });
 
 // ---------------------------------------------------------------------------

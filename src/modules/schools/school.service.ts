@@ -62,14 +62,14 @@ async function visibleStudents(scope: MembershipScope): Promise<Prisma.StudentWh
 // Views
 // ---------------------------------------------------------------------------
 
-const studentInclude = (date: string) =>
+export const studentInclude = (date: string) =>
   ({
     schoolClass: { select: { id: true, name: true } },
     parentMembership: { select: { id: true, user: { select: { id: true, fullName: true, phone: true } } } },
     attendance: { where: { date } },
   }) as const;
 
-type StudentRow = Prisma.StudentGetPayload<{ include: ReturnType<typeof studentInclude> }>;
+export type StudentRow = Prisma.StudentGetPayload<{ include: ReturnType<typeof studentInclude> }>;
 type AttendanceRow = StudentRow['attendance'][number];
 
 function dayView(attendance: AttendanceRow | undefined) {
@@ -84,7 +84,7 @@ function dayView(attendance: AttendanceRow | undefined) {
   };
 }
 
-function studentView(student: StudentRow) {
+export function studentView(student: StudentRow) {
   return {
     id: student.id,
     /** Printed on the student's card; what the gate scans. */
@@ -108,15 +108,15 @@ function studentView(student: StudentRow) {
   };
 }
 
-const pickupInclude = {
+export const pickupInclude = {
   student: { select: { id: true, fullName: true, code: true, schoolClass: { select: { id: true, name: true } } } },
   parentMembership: { select: { user: { select: { id: true, fullName: true, phone: true } } } },
   releasedBy: { select: { id: true, fullName: true } },
 } as const;
 
-type PickupRow = Prisma.PickupPassGetPayload<{ include: typeof pickupInclude }>;
+export type PickupRow = Prisma.PickupPassGetPayload<{ include: typeof pickupInclude }>;
 
-function pickupView(pass: PickupRow, now = new Date()) {
+export function pickupView(pass: PickupRow, now = new Date()) {
   return {
     id: pass.id,
     code: pass.code,
@@ -302,6 +302,10 @@ export async function reviewStudent(auth: AuthContext, scope: MembershipScope, s
     // A child who is no longer enrolled cannot be collected on an old pass.
     await prisma.pickupPass.updateMany({
       where: { studentId, status: 'active' },
+      data: { status: 'revoked', revokedAt: new Date() },
+    });
+    await prisma.biometricTemplate.updateMany({
+      where: { organizationId: scope.organizationId, studentId, status: 'active' },
       data: { status: 'revoked', revokedAt: new Date() },
     });
   }
@@ -548,6 +552,10 @@ export async function revokePickupPass(auth: AuthContext, scope: MembershipScope
     data: { status: 'revoked', revokedAt: new Date() },
   });
   if (count === 0) throw conflict('PASS_NOT_ACTIVE', 'Only an unused pickup pass can be revoked.');
+  await prisma.biometricTemplate.updateMany({
+    where: { organizationId: scope.organizationId, pickupPassId: passId, status: 'active' },
+    data: { status: 'revoked', revokedAt: new Date() },
+  });
 
   void audit('pickup_pass.revoked', context, { userId: auth.userId, metadata: { pickupPassId: passId } });
   const pass = await prisma.pickupPass.findUniqueOrThrow({ where: { id: passId }, include: pickupInclude });
@@ -569,6 +577,9 @@ async function parentOf(studentId: number): Promise<number[]> {
 
 type PickupVerdict = 'valid' | 'not_yet_valid' | 'expired' | 'already_used' | 'revoked';
 
+/** What identified the person at the gate. Recorded on every gate log row. */
+export type GateMethod = 'code' | 'face';
+
 function pickupVerdict(pass: { status: string; validFrom: Date; validTo: Date }, now: Date): PickupVerdict {
   if (pass.status === 'revoked') return 'revoked';
   if (pass.status !== 'active') return 'already_used';
@@ -577,7 +588,7 @@ function pickupVerdict(pass: { status: string; validFrom: Date; validTo: Date },
   return 'valid';
 }
 
-const GATE_MESSAGE: Record<string, string> = {
+export const GATE_MESSAGE: Record<string, string> = {
   valid: 'This code is valid.',
   not_yet_valid: 'This pickup pass is not valid yet.',
   expired: 'This pickup pass has expired.',
@@ -590,7 +601,7 @@ const GATE_MESSAGE: Record<string, string> = {
   pickup_pass_required: 'This student can only leave with an authorised pickup pass.',
 };
 
-async function logGate(
+export async function logGate(
   organizationId: number,
   officerId: number,
   entry: {
@@ -600,6 +611,8 @@ async function logGate(
     action: 'arrival' | 'release';
     result: 'success' | 'denied';
     reason?: string;
+    /** Defaults to "code": every existing caller keeps its old behaviour. */
+    method?: GateMethod;
   },
 ): Promise<void> {
   await prisma.schoolGateLog.create({
@@ -609,6 +622,7 @@ async function logGate(
       studentId: entry.studentId ?? null,
       pickupPassId: entry.pickupPassId ?? null,
       code: entry.code.slice(0, 12),
+      method: entry.method ?? 'code',
       action: entry.action,
       result: entry.result,
       reason: entry.reason ?? null,
@@ -623,6 +637,46 @@ function releaseBlock(student: StudentRow): 'student_not_active' | 'student_abse
   if (today?.checkOutAt) return 'already_released';
   if (today?.status === 'absent' && !today.checkInAt) return 'student_absent';
   return null;
+}
+
+export interface StudentGateResult {
+  verdict: string;
+  canCheckIn: boolean;
+  canRelease: boolean;
+  /** Which action a denial log belongs to. */
+  action: 'arrival' | 'release';
+}
+
+/**
+ * What the gate may do for this student right now. Changes nothing.
+ * Shared by the code lookup and the face identification so both apply exactly
+ * the same rules.
+ */
+export function studentGateResult(student: StudentRow): StudentGateResult {
+  const today = student.attendance[0];
+  const active = student.status === 'active';
+  const canCheckIn = active && !today?.checkInAt && !today?.checkOutAt;
+  const arrived = !!today && today.status !== 'absent';
+  const block = releaseBlock(student);
+  const mayLeaveAlone = student.releaseMode !== 'authorized_pickup';
+  const canRelease = active && arrived && block === null && mayLeaveAlone;
+
+  let verdict = 'valid';
+  if (!active) verdict = 'student_not_active';
+  else if (block === 'already_released') verdict = 'already_released';
+  else if (!canCheckIn && !canRelease) verdict = mayLeaveAlone ? (block ?? 'valid') : 'pickup_pass_required';
+
+  return { verdict, canCheckIn, canRelease, action: today?.checkInAt ? 'release' : 'arrival' };
+}
+
+/**
+ * What releasing a child with this pickup pass would do right now. Changes
+ * nothing. Shared by the code lookup and the face identification.
+ */
+export function pickupGateResult(pass: { status: string; validFrom: Date; validTo: Date }, student: StudentRow, now: Date) {
+  const verdict = pickupVerdict(pass, now);
+  const outcome = verdict !== 'valid' ? verdict : (releaseBlock(student) ?? 'valid');
+  return { outcome, canRelease: outcome === 'valid' };
 }
 
 /**
@@ -644,8 +698,7 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
 
   if (pass) {
     const student = await prisma.student.findUniqueOrThrow({ where: { id: pass.studentId }, include: studentInclude(date) });
-    const verdict = pickupVerdict(pass, now);
-    const outcome = verdict !== 'valid' ? verdict : (releaseBlock(student) ?? 'valid');
+    const { outcome, canRelease } = pickupGateResult(pass, student, now);
     if (outcome !== 'valid') {
       await logGate(organizationId, auth.userId, {
         studentId: student.id,
@@ -661,7 +714,7 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
       verdict: outcome,
       message: GATE_MESSAGE[outcome],
       canCheckIn: false,
-      canRelease: outcome === 'valid',
+      canRelease,
       student: studentView(student),
       pickupPass: pickupView(pass, now),
     };
@@ -684,42 +737,31 @@ export async function lookupCode(auth: AuthContext, scope: MembershipScope, rawC
     };
   }
 
-  const today = student.attendance[0];
-  const active = student.status === 'active';
-  const canCheckIn = active && !today?.checkInAt && !today?.checkOutAt;
-  const arrived = !!today && today.status !== 'absent';
-  const block = releaseBlock(student);
-  const mayLeaveAlone = student.releaseMode !== 'authorized_pickup';
-  const canRelease = active && arrived && block === null && mayLeaveAlone;
+  const gate = studentGateResult(student);
 
-  let verdict = 'valid';
-  if (!active) verdict = 'student_not_active';
-  else if (block === 'already_released') verdict = 'already_released';
-  else if (!canCheckIn && !canRelease) verdict = mayLeaveAlone ? (block ?? 'valid') : 'pickup_pass_required';
-
-  if (verdict !== 'valid') {
+  if (gate.verdict !== 'valid') {
     await logGate(organizationId, auth.userId, {
       studentId: student.id,
       code,
-      action: today?.checkInAt ? 'release' : 'arrival',
+      action: gate.action,
       result: 'denied',
-      reason: verdict,
+      reason: gate.verdict,
     });
   }
 
   return {
     kind: 'student' as const,
-    verdict,
-    message: GATE_MESSAGE[verdict],
-    canCheckIn,
-    canRelease,
+    verdict: gate.verdict,
+    message: GATE_MESSAGE[gate.verdict],
+    canCheckIn: gate.canCheckIn,
+    canRelease: gate.canRelease,
     student: studentView(student),
     pickupPass: null,
   };
 }
 
 /** The student arrives. One arrival per student per day. */
-export async function checkInStudent(auth: AuthContext, scope: MembershipScope, studentId: number, context: RequestContext) {
+export async function checkInStudent(auth: AuthContext, scope: MembershipScope, studentId: number, context: RequestContext, method: GateMethod = 'code') {
   const organizationId = scope.organizationId;
   const now = new Date();
   const date = localDate(now);
@@ -747,11 +789,11 @@ export async function checkInStudent(auth: AuthContext, scope: MembershipScope, 
   }
 
   if (!checkedIn) {
-    await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'arrival', result: 'denied', reason: 'already_checked_in' });
+    await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'arrival', result: 'denied', reason: 'already_checked_in', method });
     throw conflict('ALREADY_CHECKED_IN', 'This student has already been checked in today.');
   }
 
-  await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'arrival', result: 'success' });
+  await logGate(organizationId, auth.userId, { studentId, code: student.code, action: 'arrival', result: 'success', method });
   await notifyUsers(await parentOf(studentId), {
     type: 'student.arrived',
     title: `${student.fullName} arrived at school`,
@@ -769,7 +811,7 @@ export async function checkInStudent(auth: AuthContext, scope: MembershipScope, 
  * together, so a pass can never release a child twice and a child can never
  * be released twice in a day.
  */
-export async function releaseStudent(auth: AuthContext, scope: MembershipScope, studentId: number, pickupPassId: number | undefined, context: RequestContext) {
+export async function releaseStudent(auth: AuthContext, scope: MembershipScope, studentId: number, pickupPassId: number | undefined, context: RequestContext, method: GateMethod = 'code') {
   const organizationId = scope.organizationId;
   const now = new Date();
   const date = localDate(now);
@@ -792,6 +834,7 @@ export async function releaseStudent(auth: AuthContext, scope: MembershipScope, 
       action: 'release',
       result: 'denied',
       reason,
+      method,
     });
     throw new AppError(409, 'RELEASE_NOT_ALLOWED', GATE_MESSAGE[reason] ?? 'This student cannot be released.', { verdict: reason });
   };
@@ -813,6 +856,13 @@ export async function releaseStudent(auth: AuthContext, scope: MembershipScope, 
         data: { status: 'used', usedAt: now, releasedById: auth.userId },
       });
       if (claimed.count === 0) return 'already_used';
+      // A collector template is usable only for this one pickup pass. Revoke
+      // it in the same transaction that consumes the pass rather than leaving
+      // an apparently active template behind for a later reconciliation job.
+      await tx.biometricTemplate.updateMany({
+        where: { organizationId, pickupPassId: pass.id, status: 'active' },
+        data: { status: 'revoked', revokedAt: now },
+      });
     }
 
     const existing = await tx.attendance.findUnique({ where: { studentId_date: { studentId, date } } });
@@ -842,6 +892,7 @@ export async function releaseStudent(auth: AuthContext, scope: MembershipScope, 
     code: pass?.code ?? student.code,
     action: 'release',
     result: 'success',
+    method,
   });
   await notifyUsers(await parentOf(studentId), {
     type: 'student.released',
@@ -861,7 +912,7 @@ export async function releaseStudent(auth: AuthContext, scope: MembershipScope, 
 class ReleaseRace extends Error {}
 
 /** The officer turns a collector away. The pass is left as it was. */
-export async function denyPickup(auth: AuthContext, scope: MembershipScope, passId: number, reason: string | undefined) {
+export async function denyPickup(auth: AuthContext, scope: MembershipScope, passId: number, reason: string | undefined, method: GateMethod = 'code') {
   const pass = await prisma.pickupPass.findFirst({ where: { id: passId, organizationId: scope.organizationId }, include: pickupInclude });
   if (!pass) throw notFound('PICKUP_PASS_NOT_FOUND', 'That pickup pass was not found.');
 
@@ -872,6 +923,7 @@ export async function denyPickup(auth: AuthContext, scope: MembershipScope, pass
     action: 'release',
     result: 'denied',
     reason: reason ? `officer: ${reason}`.slice(0, 120) : 'denied by officer',
+    method,
   });
   await notifyUsers(await parentOf(pass.studentId), {
     type: 'pickup.refused',
@@ -940,6 +992,7 @@ export async function listGateLogs(scope: MembershipScope, query: ListLogsQuery)
       result: log.result,
       reason: log.reason,
       code: log.code,
+      method: log.method,
       student: log.student ? { id: log.student.id, fullName: log.student.fullName, class: log.student.schoolClass.name } : null,
       /** Who collected the child, when it was a pickup pass. */
       collector: log.pickupPass ? { name: log.pickupPass.collectorName, relationship: log.pickupPass.relationship } : null,

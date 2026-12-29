@@ -20,6 +20,25 @@ const envSchema = z.object({
   // Signs QR codes so a made-up or edited QR is rejected at the gate.
   QR_SIGNING_SECRET: z.string().min(32, 'QR_SIGNING_SECRET must be at least 32 characters'),
 
+  // School face biometrics. The switch stays off until the pilot is approved:
+  // while it is off, enrolment is refused and the gate never matches a face.
+  BIOMETRIC_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  // 32 random bytes, base64. Encrypts stored face templates with AES-256-GCM.
+  // Optional: without it every biometric route fails closed (never falls back
+  // to plain text). Generate with:
+  //   node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
+  BIOMETRIC_ENCRYPTION_KEY: z
+    .string()
+    .optional()
+    .refine((value) => {
+      if (value === undefined || value === '') return true;
+      const bytes = Buffer.from(value, 'base64');
+      return bytes.length === 32 && bytes.toString('base64') === value;
+    }, 'BIOMETRIC_ENCRYPTION_KEY must be 32 random bytes, base64-encoded'),
+
   // "console" prints emails instead of sending them; "smtp" and "emailjs" send for real.
   MAIL_MODE: z.enum(['console', 'smtp', 'emailjs']).default('console'),
   MAIL_FROM: z.string().min(3).default('Hentory <no-reply@hentory.local>'),

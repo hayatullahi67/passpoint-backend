@@ -37,6 +37,7 @@ import { notificationsRouter } from './modules/notifications/notifications.route
 import { estatesRouter, eventsRouter, metaRouter, schoolsRouter } from './modules/organizations/organizations.routes.js';
 import { schoolRouter } from './modules/schools/school.routes.js';
 import { schoolAdminRouter } from './modules/schools/schoolAdmin.routes.js';
+import { biometricRouter } from './modules/schools/biometric.routes.js';
 
 export function createApp() {
   const app = express();
@@ -113,6 +114,7 @@ export function createApp() {
   app.use('/api/estate-admin', estateAdminRouter); // streets and houses, members, create user, notices
   app.use('/api/school', schoolRouter); // students, attendance, pickup passes, school gate, alerts
   app.use('/api/school-admin', schoolAdminRouter); // classes, members, create user, student approvals
+  app.use('/api/school', biometricRouter); // consent, encrypted face enrolment and face identification
   app.use('/api/event', eventRouter); // events, guest lists, the door
   app.use('/api/event-organizer', eventOrganizerRouter); // the organiser's security team
   app.use('/api/admin', adminRouter); // super admin

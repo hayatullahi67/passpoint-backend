@@ -322,6 +322,51 @@ Create-user body: `role` is `teacher` (needs `classId`), `parent`, or
 optional `phone`, and `password`. It follows the same rules as the estate's
 create-user.
 
+### School face biometrics
+
+Face identification is an optional second way to identify a student or pickup
+collector at the gate. Codes and QR cards keep working, and a face match never
+performs a gate action by itself.
+
+- The phone computes a 128-number template (OpenCV YuNet + SFace, `sface_v1`)
+  and sends only the numbers. The server stores them encrypted (AES-256-GCM,
+  key in `BIOMETRIC_ENCRYPTION_KEY`) and compares only within the same school.
+- A match returns short-lived (60 s), single-use `faceAuthorizations` bound to
+  one officer and one action (`checkIn`, `release` or `deny`). The officer still
+  confirms the action, and the same gate rules apply. Every check-in, release
+  and refusal records `method: "face"` in the gate log; failed and ambiguous
+  face checks are logged as denied (`face_no_match`, `face_multiple_matches`).
+- The consent notice lives in
+  [src/modules/schools/biometric.notice.ts](src/modules/schools/biometric.notice.ts).
+  Its current version is `2026-12-29` (status `approved`). Enrolment needs a
+  `granted` parent consent whose `consentVersion` equals the current notice
+  version, and consent cannot be recorded while the notice is a draft. When the
+  wording changes: bump the version and set status to `draft` until approved.
+- `BIOMETRIC_ENABLED` (default `false`) and `BIOMETRIC_ENCRYPTION_KEY` (32
+  random bytes, base64) switch the server on. While either is missing, every
+  face route answers `503 BIOMETRICS_UNAVAILABLE`. Never change the key after
+  templates exist: they would no longer decrypt and matching would find nothing.
+
+| Method | Path | Who | Purpose |
+|---|---|---|---|
+| GET | `/api/school/gate/settings` | all school roles | `codeEnabled`, `faceEnabled`, `defaultMethod`, `faceThreshold`, `faceMargin`, `faceOperational`, `noticeStatus`, `noticeVersion` |
+| PATCH | `/api/school-admin/gate-settings` | school admin | Change the gate settings; face cannot be enabled until the notice is approved and the server is configured |
+| PATCH | `/api/school-admin/members/:membershipId/biometric-permission` | school admin | `{ "canEnrolBiometrics": true }` for a teacher or security officer |
+| GET | `/api/school/biometrics/notice` | school roles | The approved notice |
+| GET | `/api/school/students/:studentId/biometric-consent` | parent, staff | Notice, latest consent decision and whether a template is active |
+| POST | `/api/school/students/:studentId/biometric-consent` | the child's parent | `{ "decision": "granted" \| "declined" \| "withdrawn" }` |
+| POST | `/api/school/students/:studentId/biometrics/face` | school admin, or a teacher/security officer with the permission | `{ "embedding": [128 numbers] }`; replaces any earlier template |
+| DELETE | `/api/school/students/:studentId/biometrics/face` | same | Deactivate the student's template |
+| POST | `/api/school/pickup-passes/:passId/collector-face` | same | `{ "embedding": [...], "collectorConfirmed": true }`; staff-operated, in person |
+| POST | `/api/school/gate/identify-face` | school security | `{ "embedding": [...] }` → match plus `faceAuthorizations` |
+
+`codeEnabled: false` makes `/api/school/gate/lookup` and every code-based
+check-in, release and deny answer `403 CODE_GATE_DISABLED`; face keeps working.
+`faceEnabled` gates the face routes. `defaultMethod` is stored for the app as a
+preferred method and does not block either route. A student's templates are
+deactivated when consent is withdrawn or the student is withdrawn; a collector's
+template dies with its pickup pass (used, revoked or expired).
+
 ## Event
 
 All of these need an event account's token. The organiser is always taken
@@ -775,6 +820,9 @@ for residents the `house` and street, for teachers the `class`.
 - New users must **confirm their email** with a 6-digit code; forgot-password
   and email changes use the same short-lived, single-use codes.
 - **QR codes are signed**, so a forged or edited QR is refused at the gate.
+- **Face templates are encrypted** (AES-256-GCM), decryption failures are ignored
+  rather than matched, and a face match only yields a one-time, action-bound
+  proof — never a gate action directly.
 - **Uploads are re-encoded**: only real pictures are kept, hidden data is
   stripped, and photos are served only to people allowed to see them.
 - **Object-level checks**: every id a client sends (estate, street, house,
@@ -814,6 +862,8 @@ them come from the `.env` on your computer automatically:
 | `FIREBASE_SERVICE_ACCOUNT` | The whole content of `firebase-service-account.json` |
 | `TRUST_PROXY` | `1` (so each phone is counted by its own address) |
 | `APP_TIMEZONE` | `Africa/Lagos` (already the default). Decides what "today" is for attendance and dashboard numbers; the host's own clock is GMT. |
+| `BIOMETRIC_ENABLED` | `true` to allow school face identification; `false` keeps every face route off. |
+| `BIOMETRIC_ENCRYPTION_KEY` | 32 random bytes, base64 (see `.env.example`). Encrypts face templates; never change it after enrolment. |
 
 After the first deploy, create the super admin once, from your computer, with
 `DATABASE_URL` pointing at Neon: `npm run seed`.

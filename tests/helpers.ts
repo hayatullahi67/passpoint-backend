@@ -2,6 +2,10 @@ import { prisma } from '../src/lib/prisma.js';
 
 /** Empties every table, children before parents, so each test starts clean. */
 export async function resetDatabase(): Promise<void> {
+  await prisma.faceGateAuthorization.deleteMany();
+  await prisma.biometricConsent.deleteMany();
+  await prisma.biometricTemplate.deleteMany();
+  await prisma.schoolGateSettings.deleteMany();
   await prisma.platformSetting.deleteMany();
   await prisma.rateLimit.deleteMany();
   await prisma.storedPhoto.deleteMany();

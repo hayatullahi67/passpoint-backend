@@ -105,6 +105,26 @@ enum SchoolGateAction {
   release
 }
 
+/// Who a biometric template or consent record belongs to: a student at the
+/// school, or a named pickup-pass collector.
+enum BiometricSubjectType {
+  student
+  collector
+}
+
+enum BiometricTemplateStatus {
+  active
+  revoked
+}
+
+/// granted = consent given; declined = refused; withdrawn = a granted consent
+/// taken back. Records are append-only; the newest row is the current status.
+enum BiometricConsentDecision {
+  granted
+  declined
+  withdrawn
+}
+
 enum EventType {
   wedding
   conference
@@ -195,6 +215,9 @@ model User {
   emailCodes           EmailCode[]
   deviceTokens         DeviceToken[]
   notifications        Notification[]
+  enrolledBiometrics   BiometricTemplate[] @relation("BiometricEnroller")
+  recordedBiometricConsents BiometricConsent[] @relation("BiometricConsentRecorder")
+  faceGateAuthorizations FaceGateAuthorization[]
 
   @@map("users")
 }
@@ -237,6 +260,10 @@ model Organization {
   invitations    Invitation[]
   eventGateLogs  EventGateLog[]
   notifications  Notification[]
+  biometricTemplates BiometricTemplate[]
+  biometricConsents  BiometricConsent[]
+  faceGateAuthorizations FaceGateAuthorization[]
+  schoolGateSettings SchoolGateSettings?
 
   @@index([type, status, name])
   @@map("organizations")
@@ -262,6 +289,9 @@ model Membership {
   /// Security officers: where and when they are posted.
   assignedGate      String?   @db.VarChar(60)
   shift             String?   @db.VarChar(60)
+  /// Schools: the admin may allow a staff member to capture/remove student
+  /// face enrolments. The school admin always may; nobody else until granted.
+  canEnrolBiometrics Boolean @default(false)
   reviewedById   Int?
   reviewedAt     DateTime?
   createdAt      DateTime         @default(now())
@@ -279,6 +309,7 @@ model Membership {
   hostedPasses  VisitorPass[]
   children      Student[]
   pickupPasses  PickupPass[]
+  biometricConsents BiometricConsent[] @relation("BiometricConsentGuardian")
 
   @@unique([userId, organizationId, role])
   @@index([organizationId, status])
@@ -488,6 +519,9 @@ model Student {
   attendance       Attendance[]
   pickupPasses     PickupPass[]
   gateLogs         SchoolGateLog[]
+  biometricTemplates BiometricTemplate[]
+  biometricConsents  BiometricConsent[]
+  faceGateAuthorizations FaceGateAuthorization[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status])
@@ -551,6 +585,9 @@ model PickupPass {
   createdBy        User            @relation("PickupCreator", fields: [createdById], references: [id])
   releasedBy       User?           @relation("PickupReleaser", fields: [releasedById], references: [id])
   gateLogs         SchoolGateLog[]
+  biometricTemplates BiometricTemplate[]
+  biometricConsents  BiometricConsent[]
+  faceGateAuthorizations FaceGateAuthorization[]
 
   @@unique([organizationId, code])
   @@index([organizationId, status, validTo])
@@ -567,6 +604,8 @@ model SchoolGateLog {
   studentId      Int?
   pickupPassId   Int?
   code           String           @db.VarChar(12)
+  /// "code" (QR or typed) or "face": what identified the person for this event.
+  method         String           @default("code") @db.VarChar(10)
   action         SchoolGateAction
   result         GateResult
   reason         String?          @db.VarChar(120)
@@ -769,4 +808,120 @@ model AuditLog {
   @@index([userId, createdAt])
   @@index([action, createdAt])
   @@map("audit_logs")
+}
+
+/// One enrolled face embedding for a student or a pickup-pass collector.
+/// The numbers are stored AES-256-GCM encrypted (12-byte IV | 16-byte tag |
+/// float32 little-endian ciphertext) and only decrypted in memory to match.
+/// A student or collector can have several active templates at once.
+model BiometricTemplate {
+  id             Int                     @id @default(autoincrement())
+  organizationId Int
+  subjectType    BiometricSubjectType
+  /// Set for students; null for collectors. Exactly one of the two is set
+  /// (enforced by a CHECK constraint in the migration).
+  studentId      Int?
+  /// Set for collectors; null for students.
+  pickupPassId   Int?
+  /// Only "face" for now.
+  method         String                  @default("face") @db.VarChar(20)
+  /// Which model produced the embedding, e.g. "sface_v1". Embeddings from
+  /// different models are never compared with each other.
+  modelVersion   String                  @db.VarChar(40)
+  /// AES-256-GCM: 12-byte IV | 16-byte auth tag | ciphertext of the float32 vector.
+  embedding      Bytes
+  embeddingDim   Int                     @default(128)
+  keyVersion     Int                     @default(1)
+  quality        Float?
+  status         BiometricTemplateStatus  @default(active)
+  createdById    Int
+  createdAt      DateTime                @default(now())
+  revokedAt      DateTime?
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student      Student?     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pickupPass   PickupPass?  @relation(fields: [pickupPassId], references: [id], onDelete: Cascade)
+  createdBy    User         @relation("BiometricEnroller", fields: [createdById], references: [id])
+
+  @@index([organizationId, method, status, modelVersion])
+  @@index([studentId, status])
+  @@index([pickupPassId, status])
+  @@map("biometric_templates")
+}
+
+/// Append-only record of every biometric consent decision. The current status
+/// for a subject is the newest row. Students: the linked parent membership
+/// decides. Collectors: the collector themselves consents in person; the name
+/// they consent under is kept in collectorName.
+model BiometricConsent {
+  id                   Int                      @id @default(autoincrement())
+  organizationId       Int
+  subjectType          BiometricSubjectType
+  /// Set for students; null for collectors (CHECK constraint in migration).
+  studentId            Int?
+  /// Set for collectors; null for students.
+  pickupPassId         Int?
+  /// Students: the parent membership whose user gave the decision.
+  guardianMembershipId Int?
+  guardianUserId       Int?
+  /// Collectors: the collector's name as recorded on the pass.
+  collectorName        String?                  @db.VarChar(120)
+  /// Version of the biometric notice the person agreed to.
+  consentVersion       String                   @db.VarChar(30)
+  decision             BiometricConsentDecision
+  /// Who operated the app when the decision was recorded.
+  recordedById         Int
+  recordedAt           DateTime                 @default(now())
+  ip                   String?                  @db.VarChar(45)
+
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  student            Student?     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pickupPass         PickupPass?  @relation(fields: [pickupPassId], references: [id], onDelete: Cascade)
+  guardianMembership Membership?  @relation("BiometricConsentGuardian", fields: [guardianMembershipId], references: [id], onDelete: SetNull)
+  recordedBy         User         @relation("BiometricConsentRecorder", fields: [recordedById], references: [id])
+
+  @@index([organizationId, studentId, id])
+  @@index([organizationId, pickupPassId, id])
+  @@map("biometric_consents")
+}
+
+/// One school's gate settings: which identification methods are on and how
+/// strict face matching is. A school without a row uses the defaults (code on,
+/// face off). faceThreshold and faceMargin are experimental starting values
+/// until a pilot validates them.
+model SchoolGateSettings {
+  organizationId Int      @id
+  codeEnabled    Boolean  @default(true)
+  faceEnabled    Boolean  @default(false)
+  defaultMethod  String   @default("code") @db.VarChar(10)
+  faceThreshold  Float    @default(0.363)
+  faceMargin     Float    @default(0.05)
+  updatedById    Int?
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("school_gate_settings")
+}
+
+/// A one-time, short-lived proof that an officer just completed a face match.
+model FaceGateAuthorization {
+  id String @id @db.Char(64)
+  organizationId Int
+  officerId Int
+  studentId Int
+  pickupPassId Int?
+  /// The single gate action this proof may authorize. `legacy` is deliberately
+  /// not accepted by the application, so rows created before action binding
+  /// cannot be replayed after this upgrade.
+  action String @default("legacy") @db.VarChar(16)
+  expiresAt DateTime
+  usedAt DateTime?
+  createdAt DateTime @default(now())
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  officer User @relation(fields: [officerId], references: [id], onDelete: Cascade)
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pickupPass PickupPass? @relation(fields: [pickupPassId], references: [id], onDelete: Cascade)
+  @@index([organizationId, officerId, expiresAt])
+  @@map("face_gate_authorizations")
 }
