@@ -206,7 +206,7 @@ export async function identifyFace(auth: AuthContext, scope: MembershipScope, va
   }
   if (candidates.length > 1 && candidates[0]!.score - candidates[1]!.score < settings.faceMargin) {
     await logGate(scope.organizationId, auth.userId, { code: 'FACE', action: 'arrival', result: 'denied', reason: 'face_multiple_matches', method: 'face' });
-    return { kind: 'ambiguous' as const, verdict: 'multiple_matches', message: 'More than one eligible face match needs officer selection.' };
+    return { kind: 'ambiguous' as const, verdict: 'multiple_matches', message: 'More than one person matched. Try again with only the student or collector in view, or use a code.' };
   }
   const candidate = candidates[0]!;
   if (candidate.template.subjectType === 'student' && candidate.template.student) {

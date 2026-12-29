@@ -232,8 +232,14 @@ describe('student enrolment', () => {
     // Encrypted at rest: 12-byte IV + 16-byte tag + 128 float32, never the plain vector.
     expect(templates[0]!.embedding.length).toBe(12 + 16 + 128 * 4);
 
+    // The permission is visible to the member's own session so the app can show (or hide) enrolment controls.
+    const before = await get('/api/auth/me', school.teacher);
+    expect(before.body.activeMembership).toMatchObject({ role: 'teacher', canEnrolBiometrics: false });
+
     const permission = await patch(`/api/school-admin/members/${school.teacherMembershipId}/biometric-permission`, school.admin, { canEnrolBiometrics: true });
     expect(permission.status).toBe(200);
+    const after = await get('/api/auth/me', school.teacher);
+    expect(after.body.activeMembership).toMatchObject({ role: 'teacher', canEnrolBiometrics: true });
     const again = await enrol(child.id, vector(0), school.teacher);
     expect(again.status).toBe(201);
     const active = await prisma.biometricTemplate.findMany({ where: { studentId: child.id, status: 'active' } });

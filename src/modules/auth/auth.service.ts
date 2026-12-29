@@ -151,6 +151,8 @@ export function membershipView(membership: MembershipWithOrganization) {
           status: assignedEvent.status,
         }
       : null,
+    /** Teachers and security officers: allowed to enrol face templates in person. Admins always can. */
+    canEnrolBiometrics: membership.canEnrolBiometrics,
     /** A move the member asked for that their admin has not decided yet. */
     pendingChange:
       requestedHouse || requestedClass
