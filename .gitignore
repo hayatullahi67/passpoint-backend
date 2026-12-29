@@ -10,3 +10,6 @@ src/generated/
 *.log
 firebase-service-account.json
 *firebase-adminsdk*.json
+
+# Node's on-disk compile cache (generated locally, never source)
+/node-compile-cache/
